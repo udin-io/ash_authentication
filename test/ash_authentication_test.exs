@@ -23,6 +23,7 @@ defmodule AshAuthenticationTest do
                Example.UserWithRecoveryCodes,
                Example.UserWithRegisterOtp,
                Example.UserWithSelectiveStrategyIncludes,
+               Example.UserWithSignInTokensOnly,
                Example.UserWithTokenRequired,
                Example.UserWithTotp,
                Example.UserWithTotpConfirmSetup,
