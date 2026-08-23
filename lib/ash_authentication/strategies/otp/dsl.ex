@@ -105,6 +105,27 @@ defmodule AshAuthentication.Strategy.Otp.Dsl do
           doc: "Automatically revoke the OTP token once it's been used for sign in.",
           default: true
         ],
+        consume_on: [
+          type: {:in, [:verification, :success]},
+          doc: """
+          When a single-use code is spent:
+
+          - `:verification` (default) — the moment the code is checked, even if
+            the step it belongs to goes on to fail. This is the behaviour every
+            version before this option had.
+          - `:success` — only once the step the code belongs to has succeeded.
+            A user whose new password was rejected as too similar, or whose terms
+            box was unticked, keeps the code they were sent instead of being sent
+            back to their messages for another one.
+
+          Failed guesses still count towards the brute-force ceiling either way,
+          so this is not a weakening of the attempt limit.
+
+          Only meaningful when `single_use_token?` is `true`.
+          """,
+          required: false,
+          default: :verification
+        ],
         request_action_name: [
           type: :atom,
           doc: "The name to use for the request action. Defaults to `request_<strategy_name>`.",
