@@ -35,8 +35,24 @@ defmodule MyApp.Accounts.User do
     add_ons do
       log_out_everywhere do
         apply_on_password_change? true
+        on_revoke {MyAppWeb.Endpoint, :disconnect_live_sockets}
       end
     end
+```
+
+## Closing live connections
+
+Revoking a token stops the *next* request from being authenticated with it. It
+does not close anything already open — in a Phoenix application a revoked user
+keeps their LiveView socket until they navigate. `on_revoke` is called with the
+user once the revocation has happened, which is where you close it:
+
+```elixir
+defmodule MyAppWeb.Endpoint do
+  def disconnect_live_sockets(user) do
+    broadcast("users_socket:#{user.id}", "disconnect", %{})
+  end
+end
 ```
 
 ## Actions
@@ -79,6 +95,7 @@ Log out everywhere add-on
 | [`argument_name`](#authentication-add_ons-log_out_everywhere-argument_name){: #authentication-add_ons-log_out_everywhere-argument_name } | `atom` | `:user` | The name of the user argument to the `:log_out_everywhere` action. |
 | [`include_purposes`](#authentication-add_ons-log_out_everywhere-include_purposes){: #authentication-add_ons-log_out_everywhere-include_purposes } | `list(String.t)` |  | Limit the list of token purposes for which tokens will be revoked to those in this list, except those in `exclude_token_purposes`. |
 | [`exclude_purposes`](#authentication-add_ons-log_out_everywhere-exclude_purposes){: #authentication-add_ons-log_out_everywhere-exclude_purposes } | `list(String.t)` | `["revocation"]` | Don't revoke tokens with these purposes when logging a user out everywhere. |
+| [`on_revoke`](#authentication-add_ons-log_out_everywhere-on_revoke){: #authentication-add_ons-log_out_everywhere-on_revoke } | `{module, atom} \| mfa \| (any -> any)` |  | A hook invoked with the user once their tokens have been revoked. Revoking tokens does not close anything which is already open: in a Phoenix application a revoked user keeps their live socket until they navigate. This is where you close it.     log_out_everywhere do       apply_on_password_change? true       on_revoke {MyAppWeb.Endpoint, :disconnect_live_sockets}     end Accepts `{module, function}` (called with the user), a full `{module, function, extra_args}` (called with the user followed by `extra_args`), or a one-argument function. A hook which returns `{:error, reason}` fails the action — including the password change which triggered it — so a hook whose failure should not block anything must swallow its own errors. |
 | [`apply_on_password_change?`](#authentication-add_ons-log_out_everywhere-apply_on_password_change?){: #authentication-add_ons-log_out_everywhere-apply_on_password_change? } | `boolean` | `false` | Automatically log out all active sessions whenever a password is changed. |
 
 
