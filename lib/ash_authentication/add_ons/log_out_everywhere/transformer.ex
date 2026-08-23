@@ -108,44 +108,24 @@ defmodule AshAuthentication.AddOn.LogOutEverywhere.Transformer do
        when strategy.apply_on_password_change? != true,
        do: {:ok, dsl}
 
+  # The change carries no `where` condition. It used to be guarded by
+  # `Changing(hashed_password_field, touching?: true)`, but the hash is written
+  # from a `before_action` hook, so that condition was false at the moment it was
+  # evaluated and no non-atomic password change ever revoked a session. The
+  # change now decides for itself, from inside its `after_action` hook, once the
+  # hash is actually on the changeset.
   defp maybe_add_apply_on_password_change_change(dsl, _strategy) do
-    dsl
-    |> get_all_password_strategies()
-    |> Enum.map(& &1.hashed_password_field)
-    |> Enum.reduce_while({:ok, dsl}, fn hashed_password_field, {:ok, dsl} ->
-      case maybe_build_password_change_change(dsl, hashed_password_field) do
-        {:ok, dsl} -> {:cont, {:ok, dsl}}
-        {:error, reason} -> {:halt, {:error, reason}}
-      end
-    end)
-  end
-
-  defp get_all_password_strategies(dsl) do
-    dsl
-    |> AshAuthentication.Info.authentication_strategies()
-    |> Enum.filter(&is_struct(&1, AshAuthentication.Strategy.Password))
-  end
-
-  defp maybe_build_password_change_change(dsl, hashed_password_field) do
-    dsl
-    |> matching_changes(OnPasswordChange,
-      on: [:update],
-      where: [{Ash.Resource.Validation.Changing, [field: hashed_password_field, touching?: true]}]
-    )
-    |> case do
-      [] -> build_password_change_change(dsl, hashed_password_field)
+    case matching_changes(dsl, OnPasswordChange, on: [:update]) do
+      [] -> build_password_change_change(dsl)
       _ -> {:ok, dsl}
     end
   end
 
-  defp build_password_change_change(dsl, hashed_password_field) do
+  defp build_password_change_change(dsl) do
     with {:ok, change} <-
            Transformer.build_entity(Resource.Dsl, [:changes], :change,
              change: {OnPasswordChange, []},
-             on: [:update],
-             where: [
-               {Ash.Resource.Validation.Changing, [field: hashed_password_field, touching?: true]}
-             ]
+             on: [:update]
            ) do
       {:ok, Transformer.add_entity(dsl, [:changes], change)}
     end

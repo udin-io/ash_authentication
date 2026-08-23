@@ -313,9 +313,35 @@ defmodule AshAuthentication.Strategy.Password.Actions do
   defp revoke_reset_token(_changeset, record, resource, token, opts) do
     token_resource = Info.authentication_tokens_token_resource!(resource)
 
-    case TokenResource.revoke(token_resource, token, opts) do
-      :ok -> {:ok, record}
-      {:error, reason} -> {:error, reason}
+    # Something earlier in this same transaction may already have revoked it. The
+    # `log_out_everywhere` add-on with `apply_on_password_change?` sweeps every
+    # stored token for the subject, and a reset token is stored with purpose
+    # "user" like any other, so the sweep catches the very token this flow is
+    # spending. Revoking it again fails, and the caller would be handed an error
+    # with the new password already written — so when it is already unusable,
+    # which is the entire outcome this hook exists to produce, there is nothing
+    # left to do.
+    if already_revoked?(token_resource, token, opts) do
+      {:ok, record}
+    else
+      case TokenResource.revoke(token_resource, token, opts) do
+        :ok -> {:ok, record}
+        {:error, reason} -> {:error, reason}
+      end
+    end
+  end
+
+  defp already_revoked?(token_resource, token, opts) do
+    case Jwt.peek(token) do
+      {:ok, %{"jti" => jti}} ->
+        TokenResource.jti_revoked?(
+          token_resource,
+          jti,
+          Keyword.delete(opts, :store_all_tokens?)
+        )
+
+      _ ->
+        false
     end
   end
 

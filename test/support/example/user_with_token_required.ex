@@ -48,9 +48,7 @@ defmodule Example.UserWithTokenRequired do
 
         resettable do
           sender fn user, token, _opts ->
-            Logger.debug(
-              "Password reset request for user #{user.username}, token #{inspect(token)}"
-            )
+            Logger.debug("Password reset request for user #{user.email}, token #{inspect(token)}")
           end
         end
       end
