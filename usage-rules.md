@@ -68,6 +68,149 @@ identities do
 end
 ```
 
+### Runtime strategy enablement
+
+`sign_in_enabled?` also accepts an `AshAuthentication.Check` — a module, or
+`{module, opts}` — evaluated per request, for tenants (or plans, or cohorts) which
+differ in which factors are permitted. The action and route are still generated;
+the action refuses and the route answers as if it were never mounted.
+
+```elixir
+password :password do
+  identity_field :phone
+  sign_in_enabled? {MyApp.Checks.TenantAllowsPasswords, []}
+end
+
+defmodule MyApp.Checks.TenantAllowsPasswords do
+  use AshAuthentication.Check
+
+  @impl true
+  def enabled?(_strategy, context) do
+    MyApp.Configuration.auth_mode!(tenant: context.tenant) == :password
+  end
+end
+```
+
+### Per-strategy failure messages
+
+```elixir
+password :password do
+  error_messages [
+    unknown_identity: "Invalid phone number or password.",
+    invalid_password: "Invalid phone number or password.",
+    not_confirmed: "Please confirm your account first."
+  ]
+end
+```
+
+Give `unknown_identity` and `invalid_password` the same sentence unless you have
+decided otherwise on purpose — they are the two halves of an account-enumeration
+oracle.
+
+### Password reset by delivered code
+
+```elixir
+resettable do
+  sender MyApp.Sms
+
+  mode :code                  # :token (default, a JWT link) | :code
+  code_length 6
+  code_lifetime {10, :minutes}
+  sign_in_after_reset? false
+end
+```
+
+```elixir
+{:ok, challenge} = MyApp.Accounts.request_password_reset(%{phone: "+201000000000"})
+
+{:ok, _user} =
+  MyApp.Accounts.reset_password(%{
+    challenge_id: challenge.id,
+    code: "480912",
+    password: "new-one",
+    password_confirmation: "new-one"
+  })
+```
+
+The user is found from the challenge, never from the request. Sessions open before
+the reset are revoked. The code is spent on success, not on verification.
+
+## Which strategies apply to an identity?
+
+On any resource where two or more strategies share an `identity_field`, an
+`applicable_strategies` action is generated. Use it instead of reimplementing the
+strategy list on a login screen:
+
+```elixir
+{:ok, [:password, :sign_in_code]} =
+  MyApp.Accounts.applicable_strategies("+201000000000", tenant: workspace_id)
+```
+
+It honours runtime `sign_in_enabled?` checks, and answers for an unknown identity
+in the same shape as for a known one so it cannot be used to enumerate accounts.
+Turn it off with `applicable_strategies? false`.
+
+## OTP Strategy
+
+```elixir
+otp :sign_in_code do
+  identity_field :phone
+  sender MyApp.Sms
+  brute_force_strategy {:audit_log, :auth_audit_log}
+
+  consume_on :success                       # spend the code when the step succeeds
+  resend_action_name :resend_sign_in_code   # generates a resend action
+  invalidate_previous_on_resend? true       # the default
+
+  issuance_limits [
+    identity: {5, {1, :hour}},
+    client_address: {20, {1, :hour}}
+  ]
+end
+```
+
+- `consume_on :success` — spend the code only once the step it belongs to
+  succeeds, instead of when it is checked. Failed guesses still count towards the
+  brute-force ceiling. Defaults to `:verification` (today's behaviour).
+- `resend_action_name` — generates a resend which retires the code it supersedes,
+  so two live codes never exist for one identity.
+- `issuance_limits` — ceilings on codes *sent*, as opposed to guessed wrong. The
+  identity ceiling counts within the tenant; the address ceiling spans tenants.
+
+Any of the last three turns the ledger into a challenge store, and the request
+action then answers `{:ok, challenge}` rather than `:ok`.
+
+### Two-step OTP registration
+
+```elixir
+otp :sign_up_code do
+  identity_field :phone
+  sender MyApp.Sms
+  registration_enabled? true
+  register_action_accept [:first_name, :accepted_terms_at]
+  defer_registration_attributes? true
+  consume_on :success
+end
+```
+
+```elixir
+# step one — nothing persisted but the challenge
+{:ok, challenge} =
+  MyApp.Accounts.request_sign_up_code(%{
+    phone: "+201000000000",
+    first_name: "Nour",
+    accepted_terms_at: DateTime.utc_now()
+  })
+
+# step two — the record is created from what step one carried
+{:ok, user} =
+  MyApp.Accounts.complete_sign_up_code(%{challenge_id: challenge.id, code: "480912"})
+```
+
+Ordinary `validations` on the completion action still apply, so keep rules like
+"terms must be accepted" as builtins (`validate argument_equals(:accepted_terms, true)`)
+rather than application code.
+
 ## Magic Link Strategy
 
 ```elixir
@@ -242,10 +385,18 @@ authentication do
   add_ons do
     log_out_everywhere do
       apply_on_password_change? true
+
+      # Revoking a token does not close what is already open — a revoked user
+      # keeps their LiveView socket until they navigate. This is where you close it.
+      on_revoke {MyAppWeb.Endpoint, :disconnect_live_sockets}
     end
   end
 end
 ```
+
+`on_revoke` accepts `{module, function}` (called with the user),
+`{module, function, extra_args}`, or a one-argument function. A hook which returns
+`{:error, reason}` fails the action that triggered it.
 
 ## Working with Authentication
 
