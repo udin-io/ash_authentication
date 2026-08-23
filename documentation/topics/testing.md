@@ -93,3 +93,30 @@ test "some test", context do
   # ...
 end
 ```
+
+## Running this library's own suite from a hidden directory
+
+`test/mix/tasks/ash_authentication.upgrade_test.exs` will report failures — with
+every expected patch showing an empty actual diff — if the checkout sits anywhere
+underneath a dot-prefixed directory, for example a git worktree created under
+`~/.worktrees/`. Nothing is wrong with the code; the tests are measuring an empty
+project.
+
+`Igniter.Test.test_project/1` populates its virtual project with
+`Igniter.include_glob("**/*.*")`. In test mode `Igniter.include_glob/2` matches
+that *relative* pattern against `Path.expand/1` of each virtual path, which is
+*absolute* — so the pattern has to match the checkout's real location as well as
+the file inside it. Globs do not traverse a path segment beginning with a dot, so
+under such a directory nothing matches, the project comes out empty, and every
+assertion about a patch passes vacuously or fails with no diff to show.
+
+Run the suite from a path with no hidden segment. To confirm that is what you are
+looking at rather than a real regression:
+
+```elixir
+GlobEx.match?(GlobEx.compile!("**/*.*"), Path.expand("mix.exs"))
+# false => you are under a hidden directory and the igniter tests are meaningless here
+```
+
+The other 800-odd tests are unaffected, so a run from such a directory is
+otherwise trustworthy.
