@@ -15,6 +15,8 @@ spark_locals_without_parens = [
   apple: 0,
   apple: 1,
   apple: 2,
+  applicable_strategies?: 1,
+  applicable_strategies_action_name: 1,
   apply_on_password_change?: 1,
   argument_name: 1,
   attestation: 1,

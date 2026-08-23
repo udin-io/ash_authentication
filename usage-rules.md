@@ -68,6 +68,23 @@ identities do
 end
 ```
 
+## Which strategies apply to an identity?
+
+On any resource where two or more strategies share an `identity_field`, an
+`applicable_strategies` action is generated. Use it instead of reimplementing the
+strategy list on a login screen:
+
+```elixir
+{:ok, [:password, :sign_in_code]} =
+  MyApp.Accounts.applicable_strategies("+201000000000", tenant: workspace_id)
+```
+
+It honours runtime `sign_in_enabled?` checks, and answers for an unknown identity
+in the same shape as for a known one so it cannot be used to enumerate accounts —
+which also means its answer for an unknown identity is optimistic, and the caller
+must still be ready for the offered strategy to refuse. Turn it off with
+`applicable_strategies? false`.
+
 ## OTP Strategy
 
 ```elixir

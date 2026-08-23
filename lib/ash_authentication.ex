@@ -169,6 +169,7 @@ defmodule AshAuthentication do
       AshAuthentication.Transformer,
       AshAuthentication.Transformer.SetSelectForSenders,
       AshAuthentication.Strategy.Custom.Transformer,
+      AshAuthentication.Transformer.ApplicableStrategies,
       AshAuthentication.AddOn.AuditLog.Transformer
     ],
     verifiers: [

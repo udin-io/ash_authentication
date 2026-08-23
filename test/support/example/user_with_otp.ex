@@ -65,6 +65,10 @@ defmodule Example.UserWithOtp do
     select_for_senders([:email])
     session_identifier(:jti)
 
+    # Every strategy here takes `:email`, but they are variations on one factor
+    # rather than a choice a login screen would offer.
+    applicable_strategies?(false)
+
     tokens do
       enabled? true
       store_all_tokens? true
