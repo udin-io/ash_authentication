@@ -136,6 +136,12 @@ defmodule AshAuthentication.Strategy.Password.Dsl do
           required: false,
           default: :sign_in_with_token
         ],
+        error_messages:
+          AshAuthentication.Strategy.ErrorMessages.option([
+            :unknown_identity,
+            :invalid_password,
+            :not_confirmed
+          ]),
         require_confirmed_with: [
           type: {:or, [:atom, nil]},
           required: false,

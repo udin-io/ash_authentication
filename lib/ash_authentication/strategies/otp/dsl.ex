@@ -94,6 +94,11 @@ defmodule AshAuthentication.Strategy.Otp.Dsl do
           doc:
             "A list of additional fields to be accepted in the sign-in action when `registration_enabled?` is `true`. They are written when the user is created and left alone when an existing user signs in."
         ],
+        error_messages:
+          AshAuthentication.Strategy.ErrorMessages.option([
+            :unknown_identity,
+            :invalid_code
+          ]),
         case_sensitive?: [
           type: :boolean,
           doc:

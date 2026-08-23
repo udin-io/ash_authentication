@@ -100,6 +100,7 @@ defmodule Example.UserWithOtp do
       otp :consume_verification do
         identity_field :email
         brute_force_strategy({:preparation, Example.TotpNoopPreparation})
+        error_messages(invalid_code: "That code is wrong or has expired.")
 
         sender fn user, otp_code, _opts ->
           Logger.info("Verification-consume request for #{user.email}, code #{inspect(otp_code)}")
