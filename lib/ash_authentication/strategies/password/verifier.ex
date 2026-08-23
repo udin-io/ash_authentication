@@ -12,6 +12,7 @@ defmodule AshAuthentication.Strategy.Password.Verifier do
     HashProvider,
     Info,
     Sender,
+    Strategy.Enabled,
     Strategy.Password
   }
 
@@ -48,7 +49,7 @@ defmodule AshAuthentication.Strategy.Password.Verifier do
   end
 
   defp maybe_validate_sign_in_audit_log(dsl_state, strategy, audit_log) do
-    if AshAuthentication.Strategy.Enabled.statically_enabled?(strategy.sign_in_enabled?) do
+    if Enabled.statically_enabled?(strategy.sign_in_enabled?) do
       VerifierHelpers.validate_action_audit_logged(
         dsl_state,
         strategy,

@@ -12,12 +12,15 @@ defmodule Example.FailAfterOtpPreparation do
   """
   use Ash.Resource.Preparation
 
+  alias Ash.Error.Invalid
+  alias Ash.Error.Query.NotFound
+
   @doc false
   @impl true
   def prepare(query, _opts, _context) do
     if Ash.Query.get_argument(query, :fail_after_verification) do
       Ash.Query.after_action(query, fn _query, _records ->
-        {:error, Ash.Error.Invalid.exception(errors: [%Ash.Error.Query.NotFound{}])}
+        {:error, Invalid.exception(errors: [%NotFound{}])}
       end)
     else
       query

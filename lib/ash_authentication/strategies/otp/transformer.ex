@@ -8,7 +8,7 @@ defmodule AshAuthentication.Strategy.Otp.Transformer do
   """
 
   alias Ash.Resource
-  alias AshAuthentication.Strategy.Otp
+  alias AshAuthentication.Strategy.{Enabled, Otp, SignInEnabledChange, SignInEnabledPreparation}
   alias Spark.Dsl.Transformer
   import AshAuthentication.Utils
   import AshAuthentication.Validations
@@ -27,7 +27,6 @@ defmodule AshAuthentication.Strategy.Otp.Transformer do
          strategy <- maybe_set_request_action_name(strategy),
          strategy <- maybe_set_lookup_action_name(strategy),
          strategy <- maybe_set_verify_action_name(strategy),
-         strategy <- resolve_resend(strategy),
          strategy <- maybe_set_complete_action_name(strategy),
          strategy <- maybe_set_otp_generator(strategy),
          strategy <- maybe_transform_otp_lifetime(strategy),
@@ -66,23 +65,13 @@ defmodule AshAuthentication.Strategy.Otp.Transformer do
   defp strategy_action_names(strategy) do
     [strategy.request_action_name, strategy.lookup_action_name]
     |> maybe_append(
-      AshAuthentication.Strategy.Enabled.statically_enabled?(strategy.sign_in_enabled?),
+      Enabled.statically_enabled?(strategy.sign_in_enabled?),
       strategy.sign_in_action_name
     )
     |> maybe_append(strategy.verify_enabled?, strategy.verify_action_name)
-    |> maybe_append(strategy.resend_enabled?, strategy.resend_action_name)
+    |> maybe_append(Otp.resend_enabled?(strategy), strategy.resend_action_name)
     |> maybe_append(strategy.defer_registration_attributes?, strategy.complete_action_name)
   end
-
-  # Setting `resend_action_name` is itself a request for the action, so that the
-  # option a reader reaches for first is enough on its own.
-  defp resolve_resend(strategy) when not is_nil(strategy.resend_action_name),
-    do: %{strategy | resend_enabled?: true}
-
-  defp resolve_resend(strategy) when strategy.resend_enabled? == true,
-    do: %{strategy | resend_action_name: :"resend_#{strategy.name}"}
-
-  defp resolve_resend(strategy), do: strategy
 
   # sobelow_skip ["DOS.StringToAtom"]
   defp maybe_set_complete_action_name(strategy) when is_nil(strategy.complete_action_name),
@@ -90,15 +79,16 @@ defmodule AshAuthentication.Strategy.Otp.Transformer do
 
   defp maybe_set_complete_action_name(strategy), do: strategy
 
-  defp maybe_build_resend_action(dsl_state, strategy) when strategy.resend_enabled? != true,
-    do: {:ok, dsl_state}
-
   defp maybe_build_resend_action(dsl_state, strategy) do
-    maybe_build_action(
-      dsl_state,
-      strategy.resend_action_name,
-      &build_resend_action(&1, strategy)
-    )
+    if Otp.resend_enabled?(strategy) do
+      maybe_build_action(
+        dsl_state,
+        strategy.resend_action_name,
+        &build_resend_action(&1, strategy)
+      )
+    else
+      {:ok, dsl_state}
+    end
   end
 
   defp build_resend_action(dsl_state, strategy) do
@@ -182,7 +172,7 @@ defmodule AshAuthentication.Strategy.Otp.Transformer do
   end
 
   defp maybe_build_sign_in_action(dsl_state, strategy) do
-    if AshAuthentication.Strategy.Enabled.statically_enabled?(strategy.sign_in_enabled?) do
+    if Enabled.statically_enabled?(strategy.sign_in_enabled?) do
       maybe_build_action(
         dsl_state,
         strategy.sign_in_action_name,
@@ -289,10 +279,10 @@ defmodule AshAuthentication.Strategy.Otp.Transformer do
   # when the action is built. The guard goes first so a refused request never
   # reaches the code check.
   defp sign_in_enabled_preparations(strategy) do
-    if AshAuthentication.Strategy.Enabled.runtime?(strategy.sign_in_enabled?) do
+    if Enabled.runtime?(strategy.sign_in_enabled?) do
       [
         Transformer.build_entity!(Resource.Dsl, [:actions, :read], :prepare,
-          preparation: AshAuthentication.Strategy.SignInEnabledPreparation
+          preparation: SignInEnabledPreparation
         )
       ]
     else
@@ -301,10 +291,10 @@ defmodule AshAuthentication.Strategy.Otp.Transformer do
   end
 
   defp sign_in_enabled_changes(strategy) do
-    if AshAuthentication.Strategy.Enabled.runtime?(strategy.sign_in_enabled?) do
+    if Enabled.runtime?(strategy.sign_in_enabled?) do
       [
         Transformer.build_entity!(Resource.Dsl, [:actions, :create], :change,
-          change: AshAuthentication.Strategy.SignInEnabledChange
+          change: SignInEnabledChange
         )
       ]
     else

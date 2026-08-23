@@ -106,19 +106,20 @@ defmodule AshAuthentication.Strategy.Otp.SignInHelpers do
           | {:error, :already_consumed | :not_found}
   def verify_token(strategy, token_resource, jti, subject, context_opts) do
     case get_otp_token_locked(token_resource, jti, context_opts) do
-      {:ok, [_ | _]} ->
-        case consumption_point(strategy) do
-          :now ->
-            with :ok <- consume_token(strategy, token_resource, jti, subject, context_opts),
-                 do: {:ok, :consumed}
+      {:ok, [_ | _]} -> spend_or_hold(strategy, token_resource, jti, subject, context_opts)
+      _ -> {:error, :not_found}
+    end
+  end
 
-          :on_success ->
-            with :ok <- check_not_consumed(strategy, token_resource, jti, context_opts),
-                 do: {:ok, {:pending, jti, subject}}
-        end
+  defp spend_or_hold(strategy, token_resource, jti, subject, context_opts) do
+    case consumption_point(strategy) do
+      :now ->
+        with :ok <- consume_token(strategy, token_resource, jti, subject, context_opts),
+             do: {:ok, :consumed}
 
-      _ ->
-        {:error, :not_found}
+      :on_success ->
+        with :ok <- check_not_consumed(strategy, token_resource, jti, context_opts),
+             do: {:ok, {:pending, jti, subject}}
     end
   end
 

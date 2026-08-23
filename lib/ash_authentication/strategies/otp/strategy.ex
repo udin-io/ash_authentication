@@ -39,7 +39,7 @@ defimpl AshAuthentication.Strategy, for: AshAuthentication.Strategy.Otp do
       {"#{base}/sign_in", :sign_in}
     )
     |> maybe_add(strategy.verify_enabled?, {"#{base}/verify", :verify})
-    |> maybe_add(strategy.resend_enabled?, {"#{base}/resend", :resend})
+    |> maybe_add(Otp.resend_enabled?(strategy), {"#{base}/resend", :resend})
     |> maybe_add(strategy.defer_registration_attributes?, {"#{base}/complete", :complete})
   end
 
@@ -77,7 +77,7 @@ defimpl AshAuthentication.Strategy, for: AshAuthentication.Strategy.Otp do
     [:request]
     |> maybe_add(Enabled.statically_enabled?(strategy.sign_in_enabled?), :sign_in)
     |> maybe_add(strategy.verify_enabled?, :verify)
-    |> maybe_add(strategy.resend_enabled?, :resend)
+    |> maybe_add(Otp.resend_enabled?(strategy), :resend)
     |> maybe_add(strategy.defer_registration_attributes?, :complete)
   end
 

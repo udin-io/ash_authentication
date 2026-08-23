@@ -17,6 +17,7 @@ defmodule AshAuthentication.Strategy.Otp.Request do
 
   alias AshAuthentication.{
     AddOn.AuditLog.Auditor,
+    Errors.AuthenticationFailed,
     Errors.SenderFailed,
     Info,
     Strategy.Otp,
@@ -171,7 +172,7 @@ defmodule AshAuthentication.Strategy.Otp.Request do
   end
 
   defp issuance_limit_error(strategy, {dimension, limit, window_seconds}) do
-    AshAuthentication.Errors.AuthenticationFailed.exception(
+    AuthenticationFailed.exception(
       strategy: strategy,
       caused_by: %{
         module: __MODULE__,

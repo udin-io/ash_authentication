@@ -73,15 +73,15 @@ defmodule AshAuthentication.Strategy.Otp.ChallengeStore do
   issuance needs a challenge to hang those off, and one which does none of them
   does not.
 
-  `challenges_required?` forces it on for a channel whose whole mechanism is the
-  challenge — a `mode :code` password reset, where the caller is given a
-  challenge id in exchange for asking.
+  A *derived* channel — one standing for something other than an OTP strategy, as
+  a `mode :code` password reset does — exists only because a challenge was needed,
+  and so always keeps one.
   """
   @spec active?(Otp.t()) :: boolean
   def active?(strategy) do
-    strategy.challenges_required? or
+    strategy.provider != :otp or
       strategy.defer_registration_attributes? or
-      strategy.resend_enabled? or
+      Otp.resend_enabled?(strategy) or
       strategy.issuance_limits != []
   end
 

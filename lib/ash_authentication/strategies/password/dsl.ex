@@ -7,7 +7,7 @@ defmodule AshAuthentication.Strategy.Password.Dsl do
   Defines the Spark DSL entity for this strategy.
   """
 
-  alias AshAuthentication.Strategy.Password
+  alias AshAuthentication.Strategy.{ErrorMessages, Password}
   alias Spark.Dsl.Entity
 
   @default_token_lifetime_days 3
@@ -156,7 +156,7 @@ defmodule AshAuthentication.Strategy.Password.Dsl do
           default: :sign_in_with_token
         ],
         error_messages:
-          AshAuthentication.Strategy.ErrorMessages.option([
+          ErrorMessages.option([
             :unknown_identity,
             :invalid_password,
             :not_confirmed

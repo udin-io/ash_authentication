@@ -20,6 +20,7 @@ defmodule AshAuthentication.Strategy.Password.RequestPasswordReset do
 
   alias AshAuthentication.{
     AddOn.AuditLog.Auditor,
+    Errors.AuthenticationFailed,
     Errors.SenderFailed,
     Info,
     Strategy.Otp,
@@ -121,7 +122,7 @@ defmodule AshAuthentication.Strategy.Password.RequestPasswordReset do
   end
 
   defp code_request_refused(strategy) do
-    AshAuthentication.Errors.AuthenticationFailed.exception(
+    AuthenticationFailed.exception(
       strategy: strategy,
       caused_by: %{
         module: __MODULE__,

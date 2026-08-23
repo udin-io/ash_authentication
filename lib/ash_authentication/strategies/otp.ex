@@ -91,7 +91,6 @@ defmodule AshAuthentication.Strategy.Otp do
             audit_log_window: {5, :minutes},
             brute_force_strategy: nil,
             case_sensitive?: false,
-            challenges_required?: false,
             complete_action_name: nil,
             consume_on: :verification,
             defer_registration_attributes?: false,
@@ -111,7 +110,6 @@ defmodule AshAuthentication.Strategy.Otp do
             registration_enabled?: false,
             request_action_name: nil,
             resend_action_name: nil,
-            resend_enabled?: false,
             resource: nil,
             sender: nil,
             sign_in_action_name: nil,
@@ -131,7 +129,6 @@ defmodule AshAuthentication.Strategy.Otp do
           audit_log_window: pos_integer | {pos_integer, :days | :hours | :minutes | :seconds},
           brute_force_strategy: :rate_limit | {:audit_log, atom} | {:preparation, module},
           case_sensitive?: boolean,
-          challenges_required?: boolean,
           complete_action_name: atom | nil,
           consume_on: :verification | :success,
           defer_registration_attributes?: boolean,
@@ -155,7 +152,6 @@ defmodule AshAuthentication.Strategy.Otp do
           registration_enabled?: boolean,
           request_action_name: atom,
           resend_action_name: atom | nil,
-          resend_enabled?: boolean,
           resource: module,
           sender: {module, keyword},
           sign_in_action_name: atom,
@@ -168,6 +164,15 @@ defmodule AshAuthentication.Strategy.Otp do
 
   defdelegate transform(strategy, dsl_state), to: Transformer
   defdelegate verify(strategy, dsl_state), to: Verifier
+
+  @doc """
+  Does this strategy offer a resend?
+
+  Derived from `resend_action_name` rather than kept alongside it, so there is
+  only one place to set and one place to read.
+  """
+  @spec resend_enabled?(t) :: boolean
+  def resend_enabled?(%__MODULE__{resend_action_name: name}), do: not is_nil(name)
 
   @doc """
   Compute a deterministic JTI from the strategy name, user subject, and normalized OTP code.

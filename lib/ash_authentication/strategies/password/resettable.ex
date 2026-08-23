@@ -61,7 +61,7 @@ defmodule AshAuthentication.Strategy.Password.Resettable do
       case_sensitive?: false,
       single_use_token?: true,
       consume_on: :success,
-      challenges_required?: true,
+      provider: :password_reset_code,
       registration_enabled?: false,
       sign_in_enabled?: false,
       issuance_limits: resettable.issuance_limits,

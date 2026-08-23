@@ -11,7 +11,16 @@ defmodule AshAuthentication.Strategy.Password.Transformer do
   """
 
   alias Ash.{Resource, Type}
-  alias AshAuthentication.{GenerateTokenChange, Strategy, Strategy.Password}
+
+  alias AshAuthentication.{
+    GenerateTokenChange,
+    Strategy,
+    Strategy.Enabled,
+    Strategy.Otp.Challenge,
+    Strategy.Password,
+    Strategy.SignInEnabledPreparation
+  }
+
   alias Spark.Dsl.Transformer
   alias Spark.Error.DslError
   import AshAuthentication.Strategy.Custom.Helpers
@@ -41,7 +50,7 @@ defmodule AshAuthentication.Strategy.Password.Transformer do
            maybe_set_field_lazy(strategy, :sign_in_action_name, &:"sign_in_with_#{&1.name}"),
          {:ok, dsl_state} <-
            maybe_maybe_build_action(
-             AshAuthentication.Strategy.Enabled.statically_enabled?(strategy.sign_in_enabled?),
+             Enabled.statically_enabled?(strategy.sign_in_enabled?),
              dsl_state,
              strategy.sign_in_action_name,
              &build_sign_in_action(&1, strategy)
@@ -247,10 +256,10 @@ defmodule AshAuthentication.Strategy.Password.Transformer do
   # goes first so that a refused request never reaches the credential check and
   # cannot be timed against one that does.
   defp sign_in_enabled_preparations(strategy) do
-    if AshAuthentication.Strategy.Enabled.runtime?(strategy.sign_in_enabled?) do
+    if Enabled.runtime?(strategy.sign_in_enabled?) do
       [
         Transformer.build_entity!(Resource.Dsl, [:actions, :read], :prepare,
-          preparation: AshAuthentication.Strategy.SignInEnabledPreparation
+          preparation: SignInEnabledPreparation
         )
       ]
     else
@@ -334,7 +343,7 @@ defmodule AshAuthentication.Strategy.Password.Transformer do
   end
 
   defp validate_sign_in_action(dsl_state, strategy) do
-    if AshAuthentication.Strategy.Enabled.statically_enabled?(strategy.sign_in_enabled?) do
+    if Enabled.statically_enabled?(strategy.sign_in_enabled?) do
       really_validate_sign_in_action(dsl_state, strategy)
     else
       :ok
@@ -511,7 +520,7 @@ defmodule AshAuthentication.Strategy.Password.Transformer do
       if resettable.mode == :code do
         [
           returns: Ash.Type.Struct,
-          constraints: [instance_of: AshAuthentication.Strategy.Otp.Challenge]
+          constraints: [instance_of: Challenge]
         ]
       else
         []

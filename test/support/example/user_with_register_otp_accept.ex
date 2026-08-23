@@ -66,7 +66,7 @@ defmodule Example.UserWithRegisterOtpAccept do
         registration_enabled? true
         register_action_accept [:display_name, :accepted_terms_at]
         defer_registration_attributes?(true)
-        resend_enabled?(true)
+        resend_action_name :resend_sign_up_code
         consume_on(:success)
 
         sender fn user_or_email, otp_code, _opts ->

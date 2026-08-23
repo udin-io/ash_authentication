@@ -7,7 +7,8 @@ defmodule AshAuthentication.Strategy.Otp.Verifier do
   DSL verifier for OTP strategy.
   """
 
-  alias AshAuthentication.Strategy.Otp
+  alias AshAuthentication.Strategy.{Enabled, Otp}
+  alias Spark.Dsl.Transformer
   alias Spark.Dsl.Verifier
   alias Spark.Error.DslError
   import AshAuthentication.Validations
@@ -36,7 +37,7 @@ defmodule AshAuthentication.Strategy.Otp.Verifier do
       not strategy.registration_enabled? ->
         {:error,
          DslError.exception(
-           module: Spark.Dsl.Transformer.get_persisted(dsl_state, :module),
+           module: Transformer.get_persisted(dsl_state, :module),
            path: [:authentication, :strategies, :otp, strategy.name],
            message:
              "`defer_registration_attributes?` holds the attributes a registration collected, so it needs `registration_enabled? true`."
@@ -45,7 +46,7 @@ defmodule AshAuthentication.Strategy.Otp.Verifier do
       strategy.register_action_accept == [] ->
         {:error,
          DslError.exception(
-           module: Spark.Dsl.Transformer.get_persisted(dsl_state, :module),
+           module: Transformer.get_persisted(dsl_state, :module),
            path: [:authentication, :strategies, :otp, strategy.name],
            message:
              "`defer_registration_attributes?` has nothing to defer unless `register_action_accept` names some fields."
@@ -144,7 +145,7 @@ defmodule AshAuthentication.Strategy.Otp.Verifier do
   end
 
   defp validate_sign_in_action(dsl_state, strategy, identity_attribute) do
-    if AshAuthentication.Strategy.Enabled.statically_enabled?(strategy.sign_in_enabled?) do
+    if Enabled.statically_enabled?(strategy.sign_in_enabled?) do
       really_validate_sign_in_action(dsl_state, strategy, identity_attribute)
     else
       :ok

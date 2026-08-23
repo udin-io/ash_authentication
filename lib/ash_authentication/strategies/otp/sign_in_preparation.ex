@@ -72,26 +72,24 @@ defmodule AshAuthentication.Strategy.Otp.SignInPreparation do
 
   defp consume_pending({:ok, users}, strategy, context_opts) when is_list(users) do
     token_resource = Info.authentication_tokens_token_resource!(strategy.resource)
-
-    users =
-      Enum.map(users, fn user ->
-        case Map.get(user.__metadata__, :otp_pending_consumption) do
-          nil ->
-            user
-
-          pending ->
-            Ash.transaction(token_resource, fn ->
-              SignInHelpers.consume_pending(strategy, token_resource, pending, context_opts)
-            end)
-
-            %{user | __metadata__: Map.delete(user.__metadata__, :otp_pending_consumption)}
-        end
-      end)
-
-    {:ok, users}
+    {:ok, Enum.map(users, &spend(&1, strategy, token_resource, context_opts))}
   end
 
   defp consume_pending(result, _strategy, _context_opts), do: result
+
+  defp spend(user, strategy, token_resource, context_opts) do
+    case Map.get(user.__metadata__, :otp_pending_consumption) do
+      nil ->
+        user
+
+      pending ->
+        Ash.transaction(token_resource, fn ->
+          SignInHelpers.consume_pending(strategy, token_resource, pending, context_opts)
+        end)
+
+        %{user | __metadata__: Map.delete(user.__metadata__, :otp_pending_consumption)}
+    end
+  end
 
   defp after_action(_query, [user], strategy, otp_code, context) do
     context_opts = Ash.Context.to_opts(context)
