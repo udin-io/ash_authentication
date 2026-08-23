@@ -68,6 +68,36 @@ identities do
 end
 ```
 
+### Password reset by delivered code
+
+```elixir
+resettable do
+  sender MyApp.Sms
+
+  mode :code                  # :token (default, a JWT link) | :code
+  code_length 6
+  code_lifetime {10, :minutes}
+  sign_in_after_reset? false
+end
+```
+
+```elixir
+{:ok, challenge} = MyApp.Accounts.request_password_reset(%{phone: "+201000000000"})
+
+{:ok, _user} =
+  MyApp.Accounts.reset_password(%{
+    challenge_id: challenge.id,
+    code: "480912",
+    password: "new-one",
+    password_confirmation: "new-one"
+  })
+```
+
+The user is found from the challenge, never from the request. Sessions open before
+the reset are revoked. The code is spent on success, not on verification. An
+unknown identity gets a challenge in the same shape a known one does, with no code
+sent, so nothing can complete it.
+
 ## Which strategies apply to an identity?
 
 On any resource where two or more strategies share an `identity_field`, an

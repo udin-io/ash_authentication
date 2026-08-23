@@ -79,9 +79,18 @@ defmodule AshAuthentication.Strategy.Otp.Request do
   Shared with the resend action, which is the same thing done again for an
   identity a challenge already names.
   """
-  @spec issue(Otp.t(), ActionInput.t() | nil, term, term, map, keyword, map) ::
+  @spec issue(Otp.t(), ActionInput.t() | nil, term, term, map, keyword, map, boolean) ::
           :ok | {:ok, Otp.Challenge.t()} | {:error, any}
-  def issue(strategy, input, recipient, identity, payload, context_opts, context) do
+  def issue(
+        strategy,
+        input,
+        recipient,
+        identity,
+        payload,
+        context_opts,
+        context,
+        deliver? \\ true
+      ) do
     otp_code = generate_code(strategy)
     identity = to_string(identity)
 
@@ -92,7 +101,7 @@ defmodule AshAuthentication.Strategy.Otp.Request do
     with {:ok, code_jti} <- mint(strategy, recipient, identity, otp_code, context_opts, context),
          {:ok, challenge} <-
            maybe_record_challenge(strategy, identity, code_jti, payload, context_opts, context),
-         :ok <- deliver(input, strategy, recipient, otp_code, context) do
+         :ok <- maybe_deliver(deliver?, input, strategy, recipient, otp_code, context) do
       if challenge, do: {:ok, challenge}, else: :ok
     else
       {:error, _} = error ->
@@ -104,6 +113,13 @@ defmodule AshAuthentication.Strategy.Otp.Request do
         :ok
     end
   end
+
+  # A challenge issued for an identity nobody holds is recorded but never sent,
+  # so that the response looks the same either way.
+  defp maybe_deliver(false, _input, _strategy, _recipient, _otp_code, _context), do: :ok
+
+  defp maybe_deliver(true, input, strategy, recipient, otp_code, context),
+    do: deliver(input, strategy, recipient, otp_code, context)
 
   defp record_failure(nil), do: :ok
   defp record_failure(input), do: Auditor.record_status_override(input, :failure)

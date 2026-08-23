@@ -236,6 +236,91 @@ defmodule AshAuthentication.Strategy.Password.Dsl do
                    {AshAuthentication.SenderFunction, 3}},
                 doc: "The sender to use when sending password reset instructions.",
                 required: true
+              ],
+              mode: [
+                type: {:in, [:token, :code]},
+                default: :token,
+                required: false,
+                doc: """
+                What gets sent to the user.
+
+                - `:token` (the default) mints a JWT and gives it to the sender to
+                  put in a link.
+                - `:code` sends a short one-time code, and the reset action takes
+                  a `challenge_id` and that code instead of a token. On a
+                  phone-first product the reset is six digits typed into a box —
+                  the same reason `magic_link` is not an OTP.
+
+                In `:code` mode the request action answers `{:ok, challenge}`
+                rather than `:ok`, and the sender is given the code rather than a
+                token.
+                """
+              ],
+              code_length: [
+                type: :pos_integer,
+                default: 6,
+                required: false,
+                doc: "The length of the code sent in `mode :code`."
+              ],
+              code_characters: [
+                type:
+                  {:in,
+                   [
+                     :unambiguous_uppercase,
+                     :unambiguous_alphanumeric,
+                     :digits_only,
+                     :uppercase_letters_only
+                   ]},
+                default: :digits_only,
+                required: false,
+                doc: """
+                The character set for the code sent in `mode :code`.
+
+                Defaults to `:digits_only`, because a reset code is typically read
+                off a phone and typed into a numeric field. See
+                `AshAuthentication.Strategy.Otp` for the other sets.
+                """
+              ],
+              code_lifetime: [
+                type:
+                  {:or,
+                   [
+                     :pos_integer,
+                     {:tuple, [:pos_integer, {:in, [:days, :hours, :minutes, :seconds]}]}
+                   ]},
+                default: {10, :minutes},
+                required: false,
+                doc: """
+                How long the code sent in `mode :code` is valid. If no unit is
+                given, `:minutes` is assumed — a code typed into a box is not a
+                link kept in an inbox, and `token_lifetime` is far too long for it.
+                """
+              ],
+              sign_in_after_reset?: [
+                type: :boolean,
+                default: true,
+                required: false,
+                doc: """
+                Whether completing a reset also signs the user in.
+
+                A reset has always been implicitly a sign-in. Set to `false` and
+                no token is minted: the user is returned to the sign-in screen to
+                use the password they have just chosen, which is what an
+                application wanting to prove the new password works asks for.
+                """
+              ],
+              issuance_limits: [
+                type: :keyword_list,
+                default: [],
+                required: false,
+                doc: """
+                Ceilings on how many reset codes may be issued, in `mode :code`.
+
+                Takes the same shape as `issuance_limits` on the OTP strategy,
+                and is counted from the same challenge store:
+
+                    issuance_limits [identity: {5, {1, :hour}}, client_address: {20, {1, :hour}}]
+                """
               ]
             ]
           }

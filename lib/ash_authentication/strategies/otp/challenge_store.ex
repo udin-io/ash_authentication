@@ -72,10 +72,15 @@ defmodule AshAuthentication.Strategy.Otp.ChallengeStore do
   strategy which defers registration attributes, offers a resend, or limits
   issuance needs a challenge to hang those off, and one which does none of them
   does not.
+
+  A *derived* channel — one standing for something other than an OTP strategy, as
+  a `mode :code` password reset does — exists only because a challenge was needed,
+  and so always keeps one.
   """
   @spec active?(Otp.t()) :: boolean
   def active?(strategy) do
-    strategy.defer_registration_attributes? or
+    strategy.provider != :otp or
+      strategy.defer_registration_attributes? or
       Otp.resend_enabled?(strategy) or
       strategy.issuance_limits != []
   end
