@@ -44,6 +44,18 @@ defmodule Example.UserWithTokenRequired do
     end
 
     strategies do
+      # A second factor on the same identity field, so that
+      # `applicable_strategies` has something to decide between.
+      otp :sign_in_code do
+        identity_field :email
+        brute_force_strategy({:preparation, Example.TotpNoopPreparation})
+        sign_in_enabled?({Example.TenantAllowsCheck, []})
+
+        sender fn user, otp_code, _opts ->
+          Logger.debug("Sign in code for #{user.email}, code #{inspect(otp_code)}")
+        end
+      end
+
       password do
         identity_field :email
 
