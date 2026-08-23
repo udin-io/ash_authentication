@@ -93,7 +93,14 @@ otp :sign_in_code do
   sender MyApp.Sms
   brute_force_strategy {:audit_log, :auth_audit_log}
 
-  consume_on :success   # spend the code when the step succeeds
+  consume_on :success                       # spend the code when the step succeeds
+  resend_action_name :resend_sign_in_code   # generates a resend action
+  invalidate_previous_on_resend? true       # the default
+
+  issuance_limits [
+    identity: {5, {1, :hour}},
+    client_address: {20, {1, :hour}}
+  ]
 end
 ```
 
@@ -104,6 +111,48 @@ failure — a password too similar to the old one, an unticked terms box — cos
 the user their code. `:success` spends it only once the step it belongs to has
 succeeded. Failed guesses count towards the brute-force ceiling under both, so
 this is not a weakening of the attempt limit.
+
+- `resend_action_name` generates a resend which retires the code it supersedes, so
+  two live codes never exist for one identity. Setting the name is what asks for
+  the action; leave it unset and neither it nor its route is generated.
+- `issuance_limits` bounds codes *sent*, as opposed to guessed wrong, which is all
+  `brute_force_strategy` counts. The identity ceiling counts within the tenant; the
+  address ceiling spans tenants, because one that reset per tenant is not a ceiling.
+
+Any of those three turns the ledger into a challenge store, and the request action
+then answers `{:ok, challenge}` rather than `:ok`.
+
+### Two-step OTP registration
+
+```elixir
+otp :sign_up_code do
+  identity_field :phone
+  sender MyApp.Sms
+  registration_enabled? true
+  register_action_accept [:first_name, :accepted_terms_at]
+  defer_registration_attributes? true
+  consume_on :success
+end
+```
+
+```elixir
+# step one — nothing persisted but the challenge
+{:ok, challenge} =
+  MyApp.Accounts.request_sign_up_code(%{
+    phone: "+201000000000",
+    first_name: "Nour",
+    accepted_terms_at: DateTime.utc_now()
+  })
+
+# step two — the record is created from what step one carried
+{:ok, user} =
+  MyApp.Accounts.complete_sign_up_code(%{challenge_id: challenge.id, code: "480912"})
+```
+
+Neither the identity nor the attributes are taken from the second request. Ordinary
+`validations` on the completion action still apply, so keep rules like "terms must
+be accepted" as builtins (`validate argument_equals(:accepted_terms, true)`) rather
+than application code.
 
 ### Runtime strategy enablement
 

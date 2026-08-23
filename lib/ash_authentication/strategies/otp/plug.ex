@@ -61,6 +61,24 @@ defmodule AshAuthentication.Strategy.Otp.Plug do
     store_authentication_result(conn, result)
   end
 
+  @doc """
+  Issue a fresh code for an existing challenge.
+  """
+  @spec resend(Conn.t(), Otp.t()) :: Conn.t()
+  def resend(conn, strategy) do
+    result = Strategy.action(strategy, :resend, subject_params(conn, strategy), opts(conn))
+    store_authentication_result(conn, result)
+  end
+
+  @doc """
+  Complete a two-step registration with the code that was delivered.
+  """
+  @spec complete(Conn.t(), Otp.t()) :: Conn.t()
+  def complete(conn, strategy) do
+    result = Strategy.action(strategy, :complete, subject_params(conn, strategy), opts(conn))
+    store_authentication_result(conn, result)
+  end
+
   defp subject_params(conn, strategy) do
     subject_name =
       strategy.resource

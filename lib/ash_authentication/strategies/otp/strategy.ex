@@ -24,6 +24,8 @@ defimpl AshAuthentication.Strategy, for: AshAuthentication.Strategy.Otp do
   def method_for_phase(_strategy, :request), do: :post
   def method_for_phase(_strategy, :sign_in), do: :post
   def method_for_phase(_strategy, :verify), do: :post
+  def method_for_phase(_strategy, :resend), do: :post
+  def method_for_phase(_strategy, :complete), do: :post
 
   @doc false
   @spec routes(Otp.t()) :: [Strategy.route()]
@@ -37,6 +39,8 @@ defimpl AshAuthentication.Strategy, for: AshAuthentication.Strategy.Otp do
       {"#{base}/sign_in", :sign_in}
     )
     |> maybe_add(strategy.verify_enabled?, {"#{base}/verify", :verify})
+    |> maybe_add(Otp.resend_enabled?(strategy), {"#{base}/resend", :resend})
+    |> maybe_add(strategy.defer_registration_attributes?, {"#{base}/complete", :complete})
   end
 
   @doc false
@@ -44,6 +48,8 @@ defimpl AshAuthentication.Strategy, for: AshAuthentication.Strategy.Otp do
   def plug(strategy, :request, conn), do: Otp.Plug.request(conn, strategy)
   def plug(strategy, :sign_in, conn), do: Otp.Plug.sign_in(conn, strategy)
   def plug(strategy, :verify, conn), do: Otp.Plug.verify(conn, strategy)
+  def plug(strategy, :resend, conn), do: Otp.Plug.resend(conn, strategy)
+  def plug(strategy, :complete, conn), do: Otp.Plug.complete(conn, strategy)
 
   @doc false
   @spec action(Otp.t(), Strategy.action(), map, keyword) ::
@@ -57,6 +63,12 @@ defimpl AshAuthentication.Strategy, for: AshAuthentication.Strategy.Otp do
   def action(strategy, :verify, params, options),
     do: Otp.Actions.verify(strategy, params, options)
 
+  def action(strategy, :resend, params, options),
+    do: Otp.Actions.resend(strategy, params, options)
+
+  def action(strategy, :complete, params, options),
+    do: Otp.Actions.complete(strategy, params, options)
+
   @doc false
   @spec tokens_required?(Otp.t()) :: true
   def tokens_required?(_), do: true
@@ -65,6 +77,8 @@ defimpl AshAuthentication.Strategy, for: AshAuthentication.Strategy.Otp do
     [:request]
     |> maybe_add(Enabled.statically_enabled?(strategy.sign_in_enabled?), :sign_in)
     |> maybe_add(strategy.verify_enabled?, :verify)
+    |> maybe_add(Otp.resend_enabled?(strategy), :resend)
+    |> maybe_add(strategy.defer_registration_attributes?, :complete)
   end
 
   defp maybe_add(list, true, item), do: list ++ [item]
