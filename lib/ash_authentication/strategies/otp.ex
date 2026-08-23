@@ -145,7 +145,7 @@ defmodule AshAuthentication.Strategy.Otp do
           resource: module,
           sender: {module, keyword},
           sign_in_action_name: atom,
-          sign_in_enabled?: boolean,
+          sign_in_enabled?: AshAuthentication.Strategy.Enabled.switch(),
           single_use_token?: boolean,
           verify_action_name: atom | nil,
           verify_enabled?: boolean,

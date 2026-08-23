@@ -61,19 +61,23 @@ defmodule AshAuthentication.Strategy.Otp.Transformer do
 
   defp strategy_action_names(strategy) do
     [strategy.request_action_name, strategy.lookup_action_name]
-    |> maybe_append(strategy.sign_in_enabled?, strategy.sign_in_action_name)
+    |> maybe_append(
+      AshAuthentication.Strategy.Enabled.statically_enabled?(strategy.sign_in_enabled?),
+      strategy.sign_in_action_name
+    )
     |> maybe_append(strategy.verify_enabled?, strategy.verify_action_name)
   end
 
-  defp maybe_build_sign_in_action(dsl_state, strategy) when strategy.sign_in_enabled? != true,
-    do: {:ok, dsl_state}
-
   defp maybe_build_sign_in_action(dsl_state, strategy) do
-    maybe_build_action(
-      dsl_state,
-      strategy.sign_in_action_name,
-      &build_sign_in_action(&1, strategy)
-    )
+    if AshAuthentication.Strategy.Enabled.statically_enabled?(strategy.sign_in_enabled?) do
+      maybe_build_action(
+        dsl_state,
+        strategy.sign_in_action_name,
+        &build_sign_in_action(&1, strategy)
+      )
+    else
+      {:ok, dsl_state}
+    end
   end
 
   defp maybe_build_verify_action(dsl_state, strategy) when strategy.verify_enabled? != true,
@@ -168,6 +172,33 @@ defmodule AshAuthentication.Strategy.Otp.Transformer do
 
   defp maybe_set_otp_generator(strategy), do: strategy
 
+  # Only when `sign_in_enabled?` is a runtime predicate — a boolean is answered
+  # when the action is built. The guard goes first so a refused request never
+  # reaches the code check.
+  defp sign_in_enabled_preparations(strategy) do
+    if AshAuthentication.Strategy.Enabled.runtime?(strategy.sign_in_enabled?) do
+      [
+        Transformer.build_entity!(Resource.Dsl, [:actions, :read], :prepare,
+          preparation: AshAuthentication.Strategy.SignInEnabledPreparation
+        )
+      ]
+    else
+      []
+    end
+  end
+
+  defp sign_in_enabled_changes(strategy) do
+    if AshAuthentication.Strategy.Enabled.runtime?(strategy.sign_in_enabled?) do
+      [
+        Transformer.build_entity!(Resource.Dsl, [:actions, :create], :change,
+          change: AshAuthentication.Strategy.SignInEnabledChange
+        )
+      ]
+    else
+      []
+    end
+  end
+
   defp build_sign_in_action(dsl_state, strategy) do
     if strategy.registration_enabled? do
       build_sign_in_create_action(dsl_state, strategy)
@@ -192,11 +223,13 @@ defmodule AshAuthentication.Strategy.Otp.Transformer do
       )
     ]
 
-    changes = [
-      Transformer.build_entity!(Resource.Dsl, [:actions, :create], :change,
-        change: Otp.SignInChange
-      )
-    ]
+    changes =
+      sign_in_enabled_changes(strategy) ++
+        [
+          Transformer.build_entity!(Resource.Dsl, [:actions, :create], :change,
+            change: Otp.SignInChange
+          )
+        ]
 
     metadata = [
       Transformer.build_entity!(Resource.Dsl, [:actions, :create], :metadata,
@@ -244,7 +277,8 @@ defmodule AshAuthentication.Strategy.Otp.Transformer do
     ]
 
     preparations =
-      sign_in_brute_force_preparations(strategy, strategy.sign_in_action_name) ++
+      sign_in_enabled_preparations(strategy) ++
+        sign_in_brute_force_preparations(strategy, strategy.sign_in_action_name) ++
         [
           Transformer.build_entity!(Resource.Dsl, [:actions, :read], :prepare,
             preparation: Otp.SignInPreparation

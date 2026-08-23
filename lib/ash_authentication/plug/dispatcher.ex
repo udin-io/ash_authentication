@@ -8,7 +8,7 @@ defmodule AshAuthentication.Plug.Dispatcher do
   """
 
   @behaviour Plug
-  alias AshAuthentication.Strategy
+  alias AshAuthentication.{Strategy, Strategy.Enabled}
   alias Plug.Conn
   import AshAuthentication.Plug.Helpers, only: [get_authentication_result: 1]
   import Strategy.RememberMe.Plug.Helpers, only: [maybe_put_remember_me_cookies: 2]
@@ -35,6 +35,36 @@ defmodule AshAuthentication.Plug.Dispatcher do
       |> drop_params(["glob"])
       |> add_request_context()
 
+    if phase_enabled?(strategy, phase, conn) do
+      dispatch(conn, phase, strategy, return_to, activity)
+    else
+      # A strategy whose switch is a runtime predicate has its route mounted,
+      # because whether the predicate will say yes is not knowable when the
+      # router is built. A request the predicate says no to must be
+      # indistinguishable from one for a route that was never mounted, or the
+      # route becomes a way of asking which factors a tenant permits.
+      return_to.handle_failure(conn, {nil, nil}, :not_found)
+    end
+  end
+
+  def call(conn, return_to) do
+    return_to.handle_failure(conn, {nil, nil}, :not_found)
+  end
+
+  defp phase_enabled?(%{sign_in_enabled?: switch} = strategy, :sign_in, conn),
+    do: Enabled.enabled?(switch, strategy, request_opts(conn))
+
+  defp phase_enabled?(_strategy, _phase, _conn), do: true
+
+  defp request_opts(conn) do
+    [
+      actor: Ash.PlugHelpers.get_actor(conn),
+      tenant: Ash.PlugHelpers.get_tenant(conn),
+      context: Ash.PlugHelpers.get_context(conn) || %{}
+    ]
+  end
+
+  defp dispatch(conn, phase, strategy, return_to, activity) do
     strategy
     |> Strategy.plug(phase, conn)
     |> get_authentication_result()
@@ -64,10 +94,6 @@ defmodule AshAuthentication.Plug.Dispatcher do
       conn ->
         return_to.handle_failure(conn, activity, :no_authentication_result)
     end
-  end
-
-  def call(conn, return_to) do
-    return_to.handle_failure(conn, {nil, nil}, :not_found)
   end
 
   defp drop_params(conn, keys), do: %{conn | params: Map.drop(conn.params, keys)}

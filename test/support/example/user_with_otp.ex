@@ -107,6 +107,17 @@ defmodule Example.UserWithOtp do
         end
       end
 
+      # `sign_in_enabled?` decided per request rather than at compile time.
+      otp :tenant_gated do
+        identity_field :email
+        brute_force_strategy({:preparation, Example.TotpNoopPreparation})
+        sign_in_enabled?({Example.TenantAllowsCheck, []})
+
+        sender fn user, otp_code, _opts ->
+          Logger.info("Tenant-gated request for #{user.email}, code #{inspect(otp_code)}")
+        end
+      end
+
       otp :consume_success do
         identity_field :email
         brute_force_strategy({:preparation, Example.TotpNoopPreparation})

@@ -4,7 +4,7 @@
 
 defimpl AshAuthentication.Strategy, for: AshAuthentication.Strategy.Otp do
   @moduledoc false
-  alias AshAuthentication.{Info, Strategy, Strategy.Otp}
+  alias AshAuthentication.{Info, Strategy, Strategy.Enabled, Strategy.Otp}
   alias Plug.Conn
 
   @doc false
@@ -32,7 +32,10 @@ defimpl AshAuthentication.Strategy, for: AshAuthentication.Strategy.Otp do
     base = "/#{subject_name}/#{strategy.name}"
 
     [{"#{base}/request", :request}]
-    |> maybe_add(strategy.sign_in_enabled?, {"#{base}/sign_in", :sign_in})
+    |> maybe_add(
+      Enabled.statically_enabled?(strategy.sign_in_enabled?),
+      {"#{base}/sign_in", :sign_in}
+    )
     |> maybe_add(strategy.verify_enabled?, {"#{base}/verify", :verify})
   end
 
@@ -60,7 +63,7 @@ defimpl AshAuthentication.Strategy, for: AshAuthentication.Strategy.Otp do
 
   defp available_actions(strategy) do
     [:request]
-    |> maybe_add(strategy.sign_in_enabled?, :sign_in)
+    |> maybe_add(Enabled.statically_enabled?(strategy.sign_in_enabled?), :sign_in)
     |> maybe_add(strategy.verify_enabled?, :verify)
   end
 
