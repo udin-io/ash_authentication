@@ -88,6 +88,25 @@ the user their code. `:success` spends it only once the step it belongs to has
 succeeded. Failed guesses count towards the brute-force ceiling under both, so
 this is not a weakening of the attempt limit.
 
+### Per-strategy failure messages
+
+```elixir
+password :password do
+  error_messages [
+    unknown_identity: "Invalid phone number or password.",
+    invalid_password: "Invalid phone number or password.",
+    not_confirmed: "Please confirm your account first."
+  ]
+end
+```
+
+Replaces the generic "Authentication failed" for the reasons a strategy declares;
+anything it declares nothing for keeps the generic sentence. Give
+`unknown_identity` and `invalid_password` the same sentence unless you have
+decided otherwise on purpose — they are the two halves of an account-enumeration
+oracle. Password takes those two plus `not_confirmed`; OTP takes
+`unknown_identity` and `invalid_code`.
+
 ## Magic Link Strategy
 
 ```elixir

@@ -72,6 +72,7 @@ spark_locals_without_parens = [
   dynamic_oidc: 2,
   enabled?: 1,
   endpoints: 1,
+  error_messages: 1,
   exclude_actions: 1,
   exclude_purposes: 1,
   exclude_strategies: 1,

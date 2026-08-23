@@ -56,6 +56,7 @@ defmodule AshAuthentication.Strategy.Password.Actions do
              module: __MODULE__,
              strategy: strategy,
              action: :sign_in,
+             reason: :unknown_identity,
              message: "Query returned no users"
            }
          )}
@@ -68,6 +69,7 @@ defmodule AshAuthentication.Strategy.Password.Actions do
              module: __MODULE__,
              strategy: strategy,
              action: :sign_in,
+             reason: :unknown_identity,
              message: "Query returned too many users"
            }
          )}

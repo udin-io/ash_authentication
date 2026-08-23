@@ -46,6 +46,11 @@ defmodule Example.UserWithTokenRequired do
       password do
         identity_field :email
 
+        error_messages(
+          unknown_identity: "Invalid email or password.",
+          invalid_password: "Invalid email or password."
+        )
+
         resettable do
           sender fn user, token, _opts ->
             Logger.debug(

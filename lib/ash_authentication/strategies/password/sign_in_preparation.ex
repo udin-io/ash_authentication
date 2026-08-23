@@ -62,6 +62,7 @@ defmodule AshAuthentication.Strategy.Password.SignInPreparation do
              module: __MODULE__,
              strategy: strategy,
              action: :sign_in,
+             reason: :unknown_identity,
              message: "Query returned no users"
            }
          )}
@@ -77,6 +78,7 @@ defmodule AshAuthentication.Strategy.Password.SignInPreparation do
              module: __MODULE__,
              strategy: strategy,
              action: :sign_in,
+             reason: :unknown_identity,
              message: "Query returned too many users"
            }
          )}
@@ -112,6 +114,7 @@ defmodule AshAuthentication.Strategy.Password.SignInPreparation do
          caused_by: %{
            module: __MODULE__,
            action: :sign_in,
+           reason: :invalid_password,
            message: "Password is not valid"
          }
        )}
