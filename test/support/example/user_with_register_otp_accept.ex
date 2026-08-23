@@ -57,6 +57,37 @@ defmodule Example.UserWithRegisterOtpAccept do
           Logger.info("OTP request for #{email}, code #{inspect(otp_code)}")
         end
       end
+
+      # Two-step signup: the profile is collected before the code is sent and
+      # held with the challenge, so an abandoned signup leaves no row.
+      otp :sign_up_code do
+        identity_field :email
+        brute_force_strategy({:preparation, Example.TotpNoopPreparation})
+        registration_enabled? true
+        register_action_accept [:display_name, :accepted_terms_at]
+        defer_registration_attributes?(true)
+        resend_enabled?(true)
+        consume_on(:success)
+
+        sender fn user_or_email, otp_code, _opts ->
+          email = if is_binary(user_or_email), do: user_or_email, else: user_or_email.email
+          Logger.info("Sign-up code for #{email}, code #{inspect(otp_code)}")
+        end
+      end
+
+      # Ceilings on issuance rather than on failure.
+      otp :limited_code do
+        identity_field :email
+        brute_force_strategy({:preparation, Example.TotpNoopPreparation})
+        registration_enabled? true
+
+        issuance_limits(identity: {2, {1, :hours}}, client_address: {3, {1, :hours}})
+
+        sender fn user_or_email, otp_code, _opts ->
+          email = if is_binary(user_or_email), do: user_or_email, else: user_or_email.email
+          Logger.info("Limited code for #{email}, code #{inspect(otp_code)}")
+        end
+      end
     end
   end
 

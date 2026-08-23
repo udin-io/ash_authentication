@@ -15,8 +15,12 @@ defmodule AshAuthentication.Strategy.Otp.Actions do
 
   @doc """
   Request an OTP code for a user.
+
+  Answers `:ok` for a strategy which keeps no challenges, and
+  `{:ok, challenge}` for one which does — the challenge being what the step that
+  completes the flow names, and what a resend supersedes.
   """
-  @spec request(Otp.t(), map, keyword) :: :ok | {:error, any}
+  @spec request(Otp.t(), map, keyword) :: :ok | {:ok, Otp.Challenge.t()} | {:error, any}
   def request(strategy, params, options) do
     options =
       options
@@ -31,6 +35,7 @@ defmodule AshAuthentication.Strategy.Otp.Actions do
     |> Ash.run_action()
     |> case do
       :ok -> :ok
+      {:ok, challenge} -> {:ok, challenge}
       {:error, reason} -> {:error, reason}
     end
   end
@@ -71,6 +76,58 @@ defmodule AshAuthentication.Strategy.Otp.Actions do
            }
          )}
     end
+  end
+
+  @doc """
+  Issue a fresh code for an existing challenge, retiring the one it supersedes.
+  """
+  @spec resend(Otp.t(), map, keyword) :: {:ok, Otp.Challenge.t()} | {:error, any}
+  def resend(strategy, params, options) do
+    options = Keyword.put_new_lazy(options, :domain, fn -> Info.domain!(strategy.resource) end)
+
+    strategy.resource
+    |> ActionInput.new()
+    |> ActionInput.set_context(%{private: %{ash_authentication?: true}})
+    |> ActionInput.for_action(strategy.resend_action_name, params, options)
+    |> Ash.run_action()
+    |> case do
+      {:ok, challenge} -> {:ok, challenge}
+      {:error, error} -> {:error, wrap(strategy, :resend, error)}
+    end
+  end
+
+  @doc """
+  Complete a two-step registration using the code delivered for its challenge.
+  """
+  @spec complete(Otp.t(), map, keyword) ::
+          {:ok, Resource.Record.t()} | {:error, Errors.AuthenticationFailed.t()}
+  def complete(strategy, params, options) do
+    strategy.resource
+    |> Changeset.new()
+    |> Changeset.set_context(%{private: %{ash_authentication?: true}})
+    |> Changeset.for_create(strategy.complete_action_name, params, options)
+    |> Ash.create()
+    |> case do
+      {:ok, record} -> {:ok, record}
+      {:error, error} -> {:error, wrap(strategy, :complete, error)}
+    end
+  end
+
+  defp wrap(_strategy, _action, %Errors.AuthenticationFailed{} = error), do: error
+
+  defp wrap(strategy, _action, error) when is_exception(error),
+    do: Errors.AuthenticationFailed.exception(strategy: strategy, caused_by: error)
+
+  defp wrap(strategy, action, error) do
+    Errors.AuthenticationFailed.exception(
+      strategy: strategy,
+      caused_by: %{
+        module: __MODULE__,
+        strategy: strategy,
+        action: action,
+        message: "Action returned error: #{inspect(error)}"
+      }
+    )
   end
 
   @doc """

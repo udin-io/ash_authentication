@@ -14,7 +14,16 @@ defmodule AshAuthentication.Strategy.Otp.Request do
   """
   use Ash.Resource.Actions.Implementation
   alias Ash.{ActionInput, Query}
-  alias AshAuthentication.{AddOn.AuditLog.Auditor, Errors.SenderFailed, Info, Strategy.Otp}
+
+  alias AshAuthentication.{
+    AddOn.AuditLog.Auditor,
+    Errors.SenderFailed,
+    Info,
+    Strategy.Otp,
+    Strategy.Otp.ChallengeStore,
+    Strategy.Otp.IssuanceLimits
+  }
+
   require Ash.Query
   import Ash.Expr
 
@@ -25,6 +34,22 @@ defmodule AshAuthentication.Strategy.Otp.Request do
     identity = ActionInput.get_argument(input, strategy.identity_field)
     context_opts = Ash.Context.to_opts(context)
 
+    case IssuanceLimits.check(
+           strategy,
+           to_string(identity),
+           ChallengeStore.client_address(context),
+           context_opts
+         ) do
+      :ok ->
+        lookup_and_deliver(input, strategy, identity, context_opts, context)
+
+      {:error, reason} ->
+        Auditor.record_status_override(input, :failure)
+        {:error, issuance_limit_error(strategy, reason)}
+    end
+  end
+
+  defp lookup_and_deliver(input, strategy, identity, context_opts, context) do
     input.resource
     |> Query.new()
     |> Query.set_context(%{private: %{ash_authentication?: true}})
@@ -47,32 +72,105 @@ defmodule AshAuthentication.Strategy.Otp.Request do
     end
   end
 
-  defp handle_known_user(input, strategy, user, context_opts, context) do
+  @doc """
+  Issue a code, record its challenge, and deliver it.
+
+  Shared with the resend action, which is the same thing done again for an
+  identity a challenge already names.
+  """
+  @spec issue(Otp.t(), ActionInput.t() | nil, term, term, map, keyword, map) ::
+          :ok | {:ok, Otp.Challenge.t()} | {:error, any}
+  def issue(strategy, input, recipient, identity, payload, context_opts, context) do
     otp_code = generate_code(strategy)
+    identity = to_string(identity)
 
-    token_result =
-      if strategy.registration_enabled? do
-        identity = Map.get(user, strategy.identity_field)
+    if ChallengeStore.active?(strategy) and strategy.invalidate_previous_on_resend? do
+      ChallengeStore.retire_all_for_identity(strategy, identity, context_opts)
+    end
 
-        Otp.generate_otp_token_for_identity(
-          strategy,
-          identity,
-          otp_code,
-          context_opts,
-          context
-        )
-      else
-        Otp.generate_otp_token_for(strategy, user, otp_code, context_opts, context)
-      end
-
-    case token_result do
-      {:ok, _token} ->
-        deliver(input, strategy, user, otp_code, context)
+    with {:ok, code_jti} <- mint(strategy, recipient, identity, otp_code, context_opts, context),
+         {:ok, challenge} <-
+           maybe_record_challenge(strategy, identity, code_jti, payload, context_opts, context),
+         :ok <- deliver(input, strategy, recipient, otp_code, context) do
+      if challenge, do: {:ok, challenge}, else: :ok
+    else
+      {:error, _} = error ->
+        record_failure(input)
+        error
 
       _ ->
-        Auditor.record_status_override(input, :failure)
+        record_failure(input)
         :ok
     end
+  end
+
+  defp record_failure(nil), do: :ok
+  defp record_failure(input), do: Auditor.record_status_override(input, :failure)
+
+  # The code row is keyed on the identity whenever the strategy keeps challenges,
+  # because a challenge is completed by naming the identity it was issued to
+  # rather than a user which may not exist yet.
+  defp mint(strategy, recipient, identity, otp_code, context_opts, context) do
+    if strategy.registration_enabled? or ChallengeStore.active?(strategy) do
+      Otp.generate_otp_token_for_identity(strategy, identity, otp_code, context_opts, context)
+      |> with_jti(
+        Otp.compute_deterministic_jti_for_identity(
+          strategy,
+          identity,
+          Otp.normalize_otp(strategy, otp_code),
+          Keyword.get(context_opts, :tenant)
+        )
+      )
+    else
+      Otp.generate_otp_token_for(strategy, recipient, otp_code, context_opts, context)
+      |> with_jti(
+        Otp.compute_deterministic_jti(
+          strategy,
+          AshAuthentication.user_to_subject(recipient),
+          Otp.normalize_otp(strategy, otp_code)
+        )
+      )
+    end
+  end
+
+  defp with_jti({:ok, _token}, jti), do: {:ok, jti}
+  defp with_jti(other, _jti), do: other
+
+  defp maybe_record_challenge(strategy, identity, code_jti, payload, context_opts, context) do
+    if ChallengeStore.active?(strategy) do
+      ChallengeStore.issue(
+        strategy,
+        [
+          identity: identity,
+          code_jti: code_jti,
+          payload: payload,
+          client_address: ChallengeStore.client_address(context)
+        ],
+        context_opts,
+        context
+      )
+    else
+      {:ok, nil}
+    end
+  end
+
+  defp issuance_limit_error(strategy, {dimension, limit, window_seconds}) do
+    AshAuthentication.Errors.AuthenticationFailed.exception(
+      strategy: strategy,
+      caused_by: %{
+        module: __MODULE__,
+        strategy: strategy,
+        action: :request,
+        reason: :unknown_identity,
+        message:
+          "Issuance limit of #{limit} per #{window_seconds} seconds reached for #{dimension}"
+      }
+    )
+  end
+
+  defp handle_known_user(input, strategy, user, context_opts, context) do
+    identity = Map.get(user, strategy.identity_field)
+    issue(strategy, input, user, identity, payload(input, strategy), context_opts, context)
   end
 
   defp handle_unknown_identity(
@@ -83,22 +181,15 @@ defmodule AshAuthentication.Strategy.Otp.Request do
          context
        )
        when not is_nil(identity) do
-    otp_code = generate_code(strategy)
-
-    case Otp.generate_otp_token_for_identity(
-           strategy,
-           identity,
-           otp_code,
-           context_opts,
-           context
-         ) do
-      {:ok, _token} ->
-        deliver(input, strategy, to_string(identity), otp_code, context)
-
-      _ ->
-        Auditor.record_status_override(input, :failure)
-        :ok
-    end
+    issue(
+      strategy,
+      input,
+      to_string(identity),
+      identity,
+      payload(input, strategy),
+      context_opts,
+      context
+    )
   end
 
   defp handle_unknown_identity(input, _strategy, _identity, _context_opts, _context) do
@@ -106,27 +197,42 @@ defmodule AshAuthentication.Strategy.Otp.Request do
     :ok
   end
 
+  # The attributes a two-step signup collected before the code was sent. Held
+  # with the challenge so that an abandoned signup leaves no row behind.
+  defp payload(_input, %{defer_registration_attributes?: false}), do: %{}
+
+  defp payload(input, strategy) do
+    strategy.register_action_accept
+    |> Enum.reduce(%{}, fn field, payload ->
+      case ActionInput.fetch_argument(input, field) do
+        {:ok, nil} -> payload
+        {:ok, value} -> Map.put(payload, field, value)
+        :error -> payload
+      end
+    end)
+  end
+
   defp deliver(input, strategy, recipient, otp_code, context) do
     {sender, send_opts} = strategy.sender
 
     build_opts =
       Keyword.merge(send_opts,
-        tenant: context.tenant,
-        source_context: context.source_context
+        tenant: Map.get(context, :tenant),
+        source_context: Map.get(context, :source_context)
       )
 
     case sender.send(recipient, otp_code, build_opts) do
       {:error, reason} when not is_struct(reason) ->
-        Auditor.record_status_override(input, :failure)
+        record_failure(input)
 
         {:error, SenderFailed.exception(sender: sender, reason: reason, strategy: strategy.name)}
 
       {:error, _} = error ->
-        Auditor.record_status_override(input, :failure)
+        record_failure(input)
         error
 
       _ ->
-        Auditor.record_status_override(input, :success)
+        if input, do: Auditor.record_status_override(input, :success)
         :ok
     end
   end

@@ -22,8 +22,37 @@ defmodule AshAuthentication.Strategy.Otp.Verifier do
          :ok <- validate_sign_in_action(dsl_state, strategy, identity_attribute),
          :ok <- validate_verify_action(dsl_state, strategy, identity_attribute),
          :ok <- validate_generator(strategy),
+         :ok <- validate_deferred_registration(dsl_state, strategy),
          :ok <- validate_otp_entropy(strategy) do
       validate_brute_force_strategy(dsl_state, strategy)
+    end
+  end
+
+  defp validate_deferred_registration(_dsl_state, %{defer_registration_attributes?: false}),
+    do: :ok
+
+  defp validate_deferred_registration(dsl_state, strategy) do
+    cond do
+      not strategy.registration_enabled? ->
+        {:error,
+         DslError.exception(
+           module: Spark.Dsl.Transformer.get_persisted(dsl_state, :module),
+           path: [:authentication, :strategies, :otp, strategy.name],
+           message:
+             "`defer_registration_attributes?` holds the attributes a registration collected, so it needs `registration_enabled? true`."
+         )}
+
+      strategy.register_action_accept == [] ->
+        {:error,
+         DslError.exception(
+           module: Spark.Dsl.Transformer.get_persisted(dsl_state, :module),
+           path: [:authentication, :strategies, :otp, strategy.name],
+           message:
+             "`defer_registration_attributes?` has nothing to defer unless `register_action_accept` names some fields."
+         )}
+
+      true ->
+        :ok
     end
   end
 

@@ -27,6 +27,8 @@ defmodule AshAuthentication.Strategy.Otp.Transformer do
          strategy <- maybe_set_request_action_name(strategy),
          strategy <- maybe_set_lookup_action_name(strategy),
          strategy <- maybe_set_verify_action_name(strategy),
+         strategy <- resolve_resend(strategy),
+         strategy <- maybe_set_complete_action_name(strategy),
          strategy <- maybe_set_otp_generator(strategy),
          strategy <- maybe_transform_otp_lifetime(strategy),
          strategy <- transform_audit_log_window(strategy),
@@ -43,7 +45,9 @@ defmodule AshAuthentication.Strategy.Otp.Transformer do
              strategy.request_action_name,
              &build_request_action(&1, strategy)
            ),
-         {:ok, dsl_state} <- maybe_build_verify_action(dsl_state, strategy) do
+         {:ok, dsl_state} <- maybe_build_verify_action(dsl_state, strategy),
+         {:ok, dsl_state} <- maybe_build_resend_action(dsl_state, strategy),
+         {:ok, dsl_state} <- maybe_build_complete_action(dsl_state, strategy) do
       dsl_state =
         dsl_state
         |> then(
@@ -66,6 +70,115 @@ defmodule AshAuthentication.Strategy.Otp.Transformer do
       strategy.sign_in_action_name
     )
     |> maybe_append(strategy.verify_enabled?, strategy.verify_action_name)
+    |> maybe_append(strategy.resend_enabled?, strategy.resend_action_name)
+    |> maybe_append(strategy.defer_registration_attributes?, strategy.complete_action_name)
+  end
+
+  # Setting `resend_action_name` is itself a request for the action, so that the
+  # option a reader reaches for first is enough on its own.
+  defp resolve_resend(strategy) when not is_nil(strategy.resend_action_name),
+    do: %{strategy | resend_enabled?: true}
+
+  defp resolve_resend(strategy) when strategy.resend_enabled? == true,
+    do: %{strategy | resend_action_name: :"resend_#{strategy.name}"}
+
+  defp resolve_resend(strategy), do: strategy
+
+  # sobelow_skip ["DOS.StringToAtom"]
+  defp maybe_set_complete_action_name(strategy) when is_nil(strategy.complete_action_name),
+    do: %{strategy | complete_action_name: String.to_atom("complete_#{strategy.name}")}
+
+  defp maybe_set_complete_action_name(strategy), do: strategy
+
+  defp maybe_build_resend_action(dsl_state, strategy) when strategy.resend_enabled? != true,
+    do: {:ok, dsl_state}
+
+  defp maybe_build_resend_action(dsl_state, strategy) do
+    maybe_build_action(
+      dsl_state,
+      strategy.resend_action_name,
+      &build_resend_action(&1, strategy)
+    )
+  end
+
+  defp build_resend_action(dsl_state, strategy) do
+    Transformer.build_entity(Resource.Dsl, [:actions], :action,
+      name: strategy.resend_action_name,
+      arguments: [
+        Transformer.build_entity!(Resource.Dsl, [:actions, :action], :argument,
+          name: :challenge_id,
+          type: :string,
+          allow_nil?: false,
+          sensitive?: true,
+          description: "The challenge to issue a fresh code for."
+        )
+      ],
+      returns: Ash.Type.Struct,
+      constraints: [instance_of: Otp.Challenge],
+      run: Otp.ResendAction,
+      preparations: request_brute_force_preparations(strategy, strategy.resend_action_name),
+      touches_resources: brute_force_touches_resources(dsl_state, strategy),
+      description: "Send a fresh one-time password for an existing challenge."
+    )
+  end
+
+  defp maybe_build_complete_action(dsl_state, strategy)
+       when strategy.defer_registration_attributes? != true,
+       do: {:ok, dsl_state}
+
+  defp maybe_build_complete_action(dsl_state, strategy) do
+    maybe_build_action(
+      dsl_state,
+      strategy.complete_action_name,
+      &build_complete_action(&1, strategy)
+    )
+  end
+
+  defp build_complete_action(dsl_state, strategy) do
+    arguments = [
+      Transformer.build_entity!(Resource.Dsl, [:actions, :create], :argument,
+        name: :challenge_id,
+        type: :string,
+        allow_nil?: false,
+        sensitive?: true,
+        description: "The challenge the code was issued for."
+      ),
+      Transformer.build_entity!(Resource.Dsl, [:actions, :create], :argument,
+        name: strategy.otp_param_name,
+        type: :string,
+        allow_nil?: false,
+        sensitive?: true,
+        description: "The one-time password which was delivered."
+      )
+    ]
+
+    changes = [
+      Transformer.build_entity!(Resource.Dsl, [:actions, :create], :change,
+        change: Otp.CompleteRegistrationChange
+      )
+    ]
+
+    metadata = [
+      Transformer.build_entity!(Resource.Dsl, [:actions, :create], :metadata,
+        name: :token,
+        type: :string,
+        allow_nil?: false
+      )
+    ]
+
+    identity =
+      Enum.find(Ash.Resource.Info.identities(dsl_state), &(&1.keys == [strategy.identity_field]))
+
+    Transformer.build_entity(Resource.Dsl, [:actions], :create,
+      name: strategy.complete_action_name,
+      arguments: arguments,
+      changes: changes,
+      metadata: metadata,
+      upsert?: true,
+      upsert_identity: identity.name,
+      upsert_fields: [strategy.identity_field],
+      description: "Create the record a two-step registration collected in step one."
+    )
   end
 
   defp maybe_build_sign_in_action(dsl_state, strategy) do
@@ -336,17 +449,50 @@ defmodule AshAuthentication.Strategy.Otp.Transformer do
       )
     ]
 
+    arguments = arguments ++ deferred_registration_arguments(dsl_state, strategy)
+
     preparations = request_brute_force_preparations(strategy, strategy.request_action_name)
     touches_resources = brute_force_touches_resources(dsl_state, strategy)
 
-    Transformer.build_entity(Resource.Dsl, [:actions], :action,
-      name: strategy.request_action_name,
-      arguments: arguments,
-      run: Otp.Request,
-      preparations: preparations,
-      touches_resources: touches_resources,
-      description: "Send a one-time password to a user if they exist."
+    returns =
+      if Otp.ChallengeStore.active?(strategy) do
+        [returns: Ash.Type.Struct, constraints: [instance_of: Otp.Challenge]]
+      else
+        []
+      end
+
+    Transformer.build_entity(
+      Resource.Dsl,
+      [:actions],
+      :action,
+      [
+        name: strategy.request_action_name,
+        arguments: arguments,
+        run: Otp.Request,
+        preparations: preparations,
+        touches_resources: touches_resources,
+        description: "Send a one-time password to a user if they exist."
+      ] ++ returns
     )
+  end
+
+  # With `defer_registration_attributes?` the registration fields arrive at the
+  # request step rather than with the code, and are held with the challenge.
+  defp deferred_registration_arguments(_dsl_state, %{defer_registration_attributes?: false}),
+    do: []
+
+  defp deferred_registration_arguments(dsl_state, strategy) do
+    Enum.map(strategy.register_action_accept, fn field ->
+      attribute = Resource.Info.attribute(dsl_state, field)
+
+      Transformer.build_entity!(Resource.Dsl, [:actions, :action], :argument,
+        name: field,
+        type: attribute.type,
+        constraints: attribute.constraints,
+        allow_nil?: true,
+        description: "Held with the challenge until the code comes back."
+      )
+    end)
   end
 
   defp sign_in_brute_force_preparations(strategy, action_name) do
