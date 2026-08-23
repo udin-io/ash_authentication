@@ -36,8 +36,24 @@ defmodule AshAuthentication.AddOn.LogOutEverywhere do
       add_ons do
         log_out_everywhere do
           apply_on_password_change? true
+          on_revoke {MyAppWeb.Endpoint, :disconnect_live_sockets}
         end
       end
+  ```
+
+  ## Closing live connections
+
+  Revoking a token stops the *next* request from being authenticated with it. It
+  does not close anything already open — in a Phoenix application a revoked user
+  keeps their LiveView socket until they navigate. `on_revoke` is called with the
+  user once the revocation has happened, which is where you close it:
+
+  ```elixir
+  defmodule MyAppWeb.Endpoint do
+    def disconnect_live_sockets(user) do
+      broadcast("users_socket:\#{user.id}", "disconnect", %{})
+    end
+  end
   ```
 
   ## Actions
@@ -60,6 +76,7 @@ defmodule AshAuthentication.AddOn.LogOutEverywhere do
             name: :log_out_everywhere,
             include_purposes: nil,
             exclude_purposes: ["revocation"],
+            on_revoke: nil,
             provider: :log_out_everywhere,
             resource: nil,
             __spark_metadata__: nil
@@ -74,6 +91,7 @@ defmodule AshAuthentication.AddOn.LogOutEverywhere do
           apply_on_password_change?: boolean,
           argument_name: nil,
           name: :log_out_everywhere,
+          on_revoke: {module, atom} | mfa | (Ash.Resource.record() -> any) | nil,
           provider: :log_out_everywhere,
           resource: module,
           __spark_metadata__: Spark.Dsl.Entity.spark_meta()

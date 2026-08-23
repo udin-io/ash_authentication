@@ -30,8 +30,29 @@ defmodule AshAuthentication.AddOn.LogOutEverywhere.Action do
   defp really_run_action(input, strategy, context) do
     user = Map.fetch!(input.arguments, strategy.argument_name)
     subject = AshAuthentication.user_to_subject(user)
-    revoke_all_tokens_for_subject(subject, strategy, context)
+
+    with :ok <- revoke_all_tokens_for_subject(subject, strategy, context) do
+      on_revoke(strategy, user)
+    end
   end
+
+  # Revoking a token only stops the *next* request being authenticated with it.
+  # Anything already connected — a LiveView socket, a channel — stays connected
+  # until it next talks to the router, which it may never do. This is where an
+  # application closes those.
+  defp on_revoke(%{on_revoke: nil}, _user), do: :ok
+
+  defp on_revoke(%{on_revoke: fun}, user) when is_function(fun, 1),
+    do: normalise_hook_result(fun.(user))
+
+  defp on_revoke(%{on_revoke: {module, function}}, user),
+    do: normalise_hook_result(apply(module, function, [user]))
+
+  defp on_revoke(%{on_revoke: {module, function, args}}, user),
+    do: normalise_hook_result(apply(module, function, [user | args]))
+
+  defp normalise_hook_result({:error, _reason} = error), do: error
+  defp normalise_hook_result(_result), do: :ok
 
   defp revoke_all_tokens_for_subject(subject, strategy, context) do
     with {:ok, token_resource} <- Info.authentication_tokens_token_resource(strategy.resource),

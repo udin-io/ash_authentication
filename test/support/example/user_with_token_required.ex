@@ -39,6 +39,7 @@ defmodule Example.UserWithTokenRequired do
     add_ons do
       log_out_everywhere do
         apply_on_password_change?(true)
+        on_revoke({Example.LogOutEverywhereHook, :disconnect})
       end
     end
 
