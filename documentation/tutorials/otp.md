@@ -180,9 +180,41 @@ otp do
   otp_characters :unambiguous_uppercase # :unambiguous_uppercase, :unambiguous_alphanumeric, :digits_only, :uppercase_letters_only
   case_sensitive? false                 # when false, "xkptmh" matches "XKPTMH"
   single_use_token? true               # revoke code after successful sign-in
+  consume_on :verification              # :verification (default) or :success
   sender MyApp.Accounts.User.Senders.SendOtp
 end
 ```
+
+### When is a code spent?
+
+`single_use_token?` says *that* a code is retired once used; `consume_on` says
+*when*.
+
+- `:verification` (the default, and the behaviour of every version before this
+  option existed) spends the code the moment it is checked. If anything after
+  the check fails, the code is gone — the user is sent back to their messages
+  for another one because they chose a password too similar to their last.
+- `:success` spends the code only once the step it belongs to has succeeded.
+  The likeliest failure on a reset screen is not a wrong code, so this is
+  usually what you want:
+
+  ```elixir
+  otp :sign_up_code do
+    identity_field :email
+    sender MyApp.Accounts.User.Senders.SendOtp
+    consume_on :success
+  end
+  ```
+
+Failed guesses count towards the brute-force ceiling under both settings, so
+`:success` is not a weakening of the attempt limit — it only stops a *correct*
+code being thrown away by an unrelated failure.
+
+On a registration (upsert) sign-in the code is spent inside the action's own
+transaction, so a failure already rolls the consumption back; `consume_on`
+changes nothing there. It is the read-backed sign-in — where the check commits
+in its own transaction — and the two-step flows built on it where the setting
+is observable.
 
 ## Create an OTP sender
 

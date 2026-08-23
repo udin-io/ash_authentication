@@ -32,6 +32,33 @@ defmodule Example.UserWithOtp do
       primary? true
       accept [:email]
     end
+
+    # Hand-written sign-in actions so that something can be made to fail *after*
+    # the OTP preparation has checked the code — which is the only place
+    # `consume_on` is observable.
+    read :sign_in_with_consume_verification do
+      argument :email, :ci_string, allow_nil?: false
+      argument :otp, :string, allow_nil?: false, sensitive?: true
+      argument :fail_after_verification, :boolean, allow_nil?: false, default: false
+
+      get? true
+      metadata :token, :string, allow_nil?: false
+
+      prepare AshAuthentication.Strategy.Otp.SignInPreparation
+      prepare Example.FailAfterOtpPreparation
+    end
+
+    read :sign_in_with_consume_success do
+      argument :email, :ci_string, allow_nil?: false
+      argument :otp, :string, allow_nil?: false, sensitive?: true
+      argument :fail_after_verification, :boolean, allow_nil?: false, default: false
+
+      get? true
+      metadata :token, :string, allow_nil?: false
+
+      prepare AshAuthentication.Strategy.Otp.SignInPreparation
+      prepare Example.FailAfterOtpPreparation
+    end
   end
 
   authentication do
@@ -67,6 +94,25 @@ defmodule Example.UserWithOtp do
 
         sender fn user, otp_code, _opts ->
           Logger.info("Code-only request for #{user.email}, code #{inspect(otp_code)}")
+        end
+      end
+
+      otp :consume_verification do
+        identity_field :email
+        brute_force_strategy({:preparation, Example.TotpNoopPreparation})
+
+        sender fn user, otp_code, _opts ->
+          Logger.info("Verification-consume request for #{user.email}, code #{inspect(otp_code)}")
+        end
+      end
+
+      otp :consume_success do
+        identity_field :email
+        brute_force_strategy({:preparation, Example.TotpNoopPreparation})
+        consume_on(:success)
+
+        sender fn user, otp_code, _opts ->
+          Logger.info("Success-consume request for #{user.email}, code #{inspect(otp_code)}")
         end
       end
     end
