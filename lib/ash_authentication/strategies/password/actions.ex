@@ -19,7 +19,7 @@ defmodule AshAuthentication.Strategy.Password.Actions do
   @spec sign_in(Password.t(), map, keyword) ::
           {:ok, Resource.Record.t()} | {:error, Errors.AuthenticationFailed.t()}
   def sign_in(strategy, params, options)
-      when is_struct(strategy, Password) and strategy.sign_in_enabled? do
+      when is_struct(strategy, Password) and strategy.sign_in_enabled? != false do
     {context, options} = Keyword.pop(options, :context, [])
 
     context =

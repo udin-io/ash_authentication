@@ -37,6 +37,42 @@ defmodule AshAuthentication.Plug.DispatcherTest do
     end
   end
 
+  describe "a strategy whose `sign_in_enabled?` is decided per request" do
+    setup do
+      Example.TenantAllowsCheck.reset()
+      on_exit(&Example.TenantAllowsCheck.reset/0)
+      :ok
+    end
+
+    test "dispatches the sign-in when the check permits it" do
+      strategy = AshAuthentication.Info.strategy!(Example.UserWithOtp, :tenant_gated)
+
+      conn =
+        :post
+        |> conn("/auth/user_with_otp/tenant_gated/sign_in", %{})
+        |> Dispatcher.call({:sign_in, strategy, Example.AuthPlug})
+
+      # A missing code is a failed sign-in, not a missing route.
+      assert conn.status == 401
+      assert Jason.decode!(conn.resp_body)["strategy"] == "tenant_gated"
+    end
+
+    test "answers as if the route did not exist when the check refuses" do
+      Example.TenantAllowsCheck.allow([:some_other_tenant])
+      strategy = AshAuthentication.Info.strategy!(Example.UserWithOtp, :tenant_gated)
+
+      conn =
+        :post
+        |> conn("/auth/user_with_otp/tenant_gated/sign_in", %{})
+        |> Dispatcher.call({:sign_in, strategy, Example.AuthPlug})
+
+      body = Jason.decode!(conn.resp_body)
+      assert body["reason"] == ":not_found"
+      assert body["strategy"] == nil
+      assert body["phase"] == nil
+    end
+  end
+
   defp dispatch(conn) do
     Dispatcher.call(
       conn,

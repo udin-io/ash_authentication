@@ -157,7 +157,7 @@ defmodule AshAuthentication.Strategy.Password do
           resettable: nil | Resettable.t(),
           resource: module,
           sign_in_action_name: atom,
-          sign_in_enabled?: boolean,
+          sign_in_enabled?: AshAuthentication.Strategy.Enabled.switch(),
           sign_in_token_lifetime: pos_integer,
           sign_in_tokens_enabled?: boolean,
           sign_in_with_token_action_name: atom,

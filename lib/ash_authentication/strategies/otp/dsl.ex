@@ -137,9 +137,25 @@ defmodule AshAuthentication.Strategy.Otp.Dsl do
           required: false
         ],
         sign_in_enabled?: [
-          type: :boolean,
-          doc:
-            "Whether a delivered code can be exchanged for a session. Set to `false` for a code channel which only ever authorises something other than signing in — pair it with `verify_enabled?`. Defaults to `true`.",
+          type:
+            {:or,
+             [
+               :boolean,
+               {:behaviour, AshAuthentication.Check},
+               {:tuple, [{:behaviour, AshAuthentication.Check}, :keyword_list]}
+             ]},
+          doc: """
+          Whether a delivered code can be exchanged for a session.
+
+          Set to `false` for a code channel which only ever authorises something
+          other than signing in — pair it with `verify_enabled?`. Defaults to
+          `true`.
+
+          Also accepts an `AshAuthentication.Check` — a module, or
+          `{module, opts}` — evaluated per request with the actor, tenant and
+          context. The action and route are generated, but the action refuses and
+          the route answers `404` for a request the check says no to.
+          """,
           required: false,
           default: true
         ],

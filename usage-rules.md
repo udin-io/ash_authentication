@@ -88,6 +88,32 @@ the user their code. `:success` spends it only once the step it belongs to has
 succeeded. Failed guesses count towards the brute-force ceiling under both, so
 this is not a weakening of the attempt limit.
 
+### Runtime strategy enablement
+
+`sign_in_enabled?` also accepts an `AshAuthentication.Check` — a module, or
+`{module, opts}` — evaluated per request, for tenants (or plans, or cohorts) which
+differ in which factors are permitted. The action and route are still generated;
+the action refuses and the route answers as if it were never mounted.
+
+```elixir
+password :password do
+  identity_field :phone
+  sign_in_enabled? {MyApp.Checks.TenantAllowsPasswords, []}
+end
+
+defmodule MyApp.Checks.TenantAllowsPasswords do
+  use AshAuthentication.Check
+
+  @impl true
+  def enabled?(_strategy, context) do
+    MyApp.Configuration.auth_mode!(tenant: context.tenant) == :password
+  end
+end
+```
+
+Available on the password and OTP strategies. A check that raises is not an
+answer: the strategy is refused and the exception logged.
+
 ### Per-strategy failure messages
 
 ```elixir

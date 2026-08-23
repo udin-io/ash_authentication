@@ -11,7 +11,15 @@ defmodule AshAuthentication.Strategy.Password.Transformer do
   """
 
   alias Ash.{Resource, Type}
-  alias AshAuthentication.{GenerateTokenChange, Strategy, Strategy.Password}
+
+  alias AshAuthentication.{
+    GenerateTokenChange,
+    Strategy,
+    Strategy.Enabled,
+    Strategy.Password,
+    Strategy.SignInEnabledPreparation
+  }
+
   alias Spark.Dsl.Transformer
   alias Spark.Error.DslError
   import AshAuthentication.Strategy.Custom.Helpers
@@ -41,7 +49,7 @@ defmodule AshAuthentication.Strategy.Password.Transformer do
            maybe_set_field_lazy(strategy, :sign_in_action_name, &:"sign_in_with_#{&1.name}"),
          {:ok, dsl_state} <-
            maybe_maybe_build_action(
-             strategy.sign_in_enabled?,
+             Enabled.statically_enabled?(strategy.sign_in_enabled?),
              dsl_state,
              strategy.sign_in_action_name,
              &build_sign_in_action(&1, strategy)
@@ -237,6 +245,22 @@ defmodule AshAuthentication.Strategy.Password.Transformer do
 
   defp validate_action_has_validation(_action, _validation, _), do: :ok
 
+  # Only when `sign_in_enabled?` is a runtime predicate. A boolean is answered
+  # when the action is built, and a `false` one has no action to guard. The guard
+  # goes first so that a refused request never reaches the credential check and
+  # cannot be timed against one that does.
+  defp sign_in_enabled_preparations(strategy) do
+    if Enabled.runtime?(strategy.sign_in_enabled?) do
+      [
+        Transformer.build_entity!(Resource.Dsl, [:actions, :read], :prepare,
+          preparation: SignInEnabledPreparation
+        )
+      ]
+    else
+      []
+    end
+  end
+
   defp build_sign_in_action(dsl_state, strategy) do
     identity_attribute = Resource.Info.attribute(dsl_state, strategy.identity_field)
 
@@ -257,7 +281,8 @@ defmodule AshAuthentication.Strategy.Password.Transformer do
     ]
 
     preparations =
-      brute_force_preparations(strategy, strategy.sign_in_action_name) ++
+      sign_in_enabled_preparations(strategy) ++
+        brute_force_preparations(strategy, strategy.sign_in_action_name) ++
         [
           Transformer.build_entity!(Resource.Dsl, [:actions, :read], :prepare,
             preparation: Password.SignInPreparation
@@ -311,15 +336,21 @@ defmodule AshAuthentication.Strategy.Password.Transformer do
     end
   end
 
-  defp validate_sign_in_action(dsl_state, strategy) when strategy.sign_in_enabled? == true do
+  defp validate_sign_in_action(dsl_state, strategy) do
+    if Enabled.statically_enabled?(strategy.sign_in_enabled?) do
+      really_validate_sign_in_action(dsl_state, strategy)
+    else
+      :ok
+    end
+  end
+
+  defp really_validate_sign_in_action(dsl_state, strategy) do
     with {:ok, action} <- validate_action_exists(dsl_state, strategy.sign_in_action_name),
          :ok <- validate_identity_argument(dsl_state, action, strategy.identity_field),
          :ok <- validate_password_argument(action, strategy.password_field, true) do
       validate_action_has_preparation(action, Password.SignInPreparation)
     end
   end
-
-  defp validate_sign_in_action(_dsl_state, _strategy), do: :ok
 
   defp validate_identity_argument(dsl_state, action, identity_field) do
     identity_attribute = Ash.Resource.Info.attribute(dsl_state, identity_field)

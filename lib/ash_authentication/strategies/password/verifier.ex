@@ -12,6 +12,7 @@ defmodule AshAuthentication.Strategy.Password.Verifier do
     HashProvider,
     Info,
     Sender,
+    Strategy.Enabled,
     Strategy.Password
   }
 
@@ -47,17 +48,18 @@ defmodule AshAuthentication.Strategy.Password.Verifier do
     end
   end
 
-  defp maybe_validate_sign_in_audit_log(dsl_state, strategy, audit_log)
-       when strategy.sign_in_enabled?,
-       do:
-         VerifierHelpers.validate_action_audit_logged(
-           dsl_state,
-           strategy,
-           strategy.sign_in_action_name,
-           audit_log
-         )
-
-  defp maybe_validate_sign_in_audit_log(_, _, _), do: :ok
+  defp maybe_validate_sign_in_audit_log(dsl_state, strategy, audit_log) do
+    if Enabled.statically_enabled?(strategy.sign_in_enabled?) do
+      VerifierHelpers.validate_action_audit_logged(
+        dsl_state,
+        strategy,
+        strategy.sign_in_action_name,
+        audit_log
+      )
+    else
+      :ok
+    end
+  end
 
   defp maybe_validate_reset_request_audit_log(
          dsl_state,

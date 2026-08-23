@@ -106,9 +106,26 @@ defmodule AshAuthentication.Strategy.Password.Dsl do
           required: false
         ],
         sign_in_enabled?: [
-          type: :boolean,
-          doc:
-            "If you do not want new users to be able to sign in using this strategy, set this to false.",
+          type:
+            {:or,
+             [
+               :boolean,
+               {:behaviour, AshAuthentication.Check},
+               {:tuple, [{:behaviour, AshAuthentication.Check}, :keyword_list]}
+             ]},
+          doc: """
+          Whether a credential can be exchanged for a session.
+
+          `false` generates neither the sign in action nor its
+          `POST /auth/<subject>/<strategy>/sign_in` route.
+
+          Also accepts an `AshAuthentication.Check` — a module, or
+          `{module, opts}` — evaluated per request with the actor, tenant and
+          context, for an application whose tenants (or plans, or cohorts) differ
+          in which factors are permitted. The action and route are generated, but
+          the action refuses and the route answers as if it were never mounted
+          for a request the check says no to.
+          """,
           required: false,
           default: true
         ],

@@ -37,7 +37,10 @@ defimpl AshAuthentication.Strategy, for: AshAuthentication.Strategy.Password do
       :sign_in_with_token
     )
     |> maybe_append(strategy.registration_enabled?, :register)
-    |> maybe_append(strategy.sign_in_enabled?, :sign_in)
+    |> maybe_append(
+      AshAuthentication.Strategy.Enabled.statically_enabled?(strategy.sign_in_enabled?),
+      :sign_in
+    )
     |> maybe_concat(strategy.resettable, [:reset_request, :reset])
   end
 
