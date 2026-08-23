@@ -237,6 +237,11 @@ defmodule AshAuthentication.Strategy.Password.Transformer do
 
   defp validate_action_has_validation(_action, _validation, _), do: :ok
 
+  defp validate_action_has_change(action, change, true),
+    do: validate_action_has_change(action, change)
+
+  defp validate_action_has_change(_action, _change, _), do: :ok
+
   # Only when `sign_in_enabled?` is a runtime predicate. A boolean is answered
   # when the action is built, and a `false` one has no action to guard. The guard
   # goes first so that a refused request never reaches the credential check and
@@ -500,13 +505,30 @@ defmodule AshAuthentication.Strategy.Password.Transformer do
     touches_resources =
       brute_force_touches_resources(dsl_state, strategy)
 
-    Transformer.build_entity(Resource.Dsl, [:actions], :action,
-      name: resettable.request_password_reset_action_name,
-      arguments: arguments,
-      run: {Password.RequestPasswordReset, action: :"get_by_#{strategy.identity_field}"},
-      preparations: preparations,
-      touches_resources: touches_resources,
-      description: "Send password reset instructions to a user if they exist."
+    # In `mode :code` the caller is given the challenge the code belongs to, so
+    # that the reset step can name it.
+    returns =
+      if resettable.mode == :code do
+        [
+          returns: Ash.Type.Struct,
+          constraints: [instance_of: AshAuthentication.Strategy.Otp.Challenge]
+        ]
+      else
+        []
+      end
+
+    Transformer.build_entity(
+      Resource.Dsl,
+      [:actions],
+      :action,
+      [
+        name: resettable.request_password_reset_action_name,
+        arguments: arguments,
+        run: {Password.RequestPasswordReset, action: :"get_by_#{strategy.identity_field}"},
+        preparations: preparations,
+        touches_resources: touches_resources,
+        description: "Send password reset instructions to a user if they exist."
+      ] ++ returns
     )
   end
 
@@ -573,8 +595,20 @@ defmodule AshAuthentication.Strategy.Password.Transformer do
       sensitive?: true
     ]
 
-    arguments =
-      [
+    # In `mode :code` the user presents a challenge id and the code delivered for
+    # it, instead of a token that carries its own subject.
+    credential_argument =
+      if resettable.mode == :code do
+        Transformer.build_entity!(
+          Resource.Dsl,
+          [:actions, :update],
+          :argument,
+          name: :challenge_id,
+          type: Type.String,
+          allow_nil?: false,
+          sensitive?: true
+        )
+      else
         Transformer.build_entity!(
           Resource.Dsl,
           [:actions, :update],
@@ -582,7 +616,12 @@ defmodule AshAuthentication.Strategy.Password.Transformer do
           name: :reset_token,
           type: Type.String,
           sensitive?: true
-        ),
+        )
+      end
+
+    arguments =
+      [
+        credential_argument,
         Transformer.build_entity!(
           Resource.Dsl,
           [:actions, :update],
@@ -590,6 +629,18 @@ defmodule AshAuthentication.Strategy.Password.Transformer do
           Keyword.put(password_opts, :name, strategy.password_field)
         )
       ]
+      |> maybe_append(
+        resettable.mode == :code,
+        Transformer.build_entity!(
+          Resource.Dsl,
+          [:actions, :update],
+          :argument,
+          name: :code,
+          type: Type.String,
+          allow_nil?: false,
+          sensitive?: true
+        )
+      )
       |> maybe_append(
         strategy.confirmation_required?,
         Transformer.build_entity!(
@@ -601,11 +652,13 @@ defmodule AshAuthentication.Strategy.Password.Transformer do
       )
 
     changes =
-      [
+      []
+      |> maybe_append(
+        resettable.mode == :token,
         Transformer.build_entity!(Resource.Dsl, [:actions, :update], :validate,
           validation: Password.ResetTokenValidation
         )
-      ]
+      )
       |> maybe_append(
         strategy.confirmation_required?,
         Transformer.build_entity!(Resource.Dsl, [:actions, :update], :validate,
@@ -615,17 +668,20 @@ defmodule AshAuthentication.Strategy.Password.Transformer do
       |> Enum.concat([
         Transformer.build_entity!(Resource.Dsl, [:actions, :update], :change,
           change: Password.HashPasswordChange
-        ),
+        )
+      ])
+      |> maybe_append(
+        resettable.sign_in_after_reset?,
         Transformer.build_entity!(Resource.Dsl, [:actions, :update], :change,
           change: GenerateTokenChange
         )
-      ])
+      )
 
     metadata = [
       Transformer.build_entity!(Resource.Dsl, [:actions, :update], :metadata,
         name: :token,
         type: :string,
-        allow_nil?: false
+        allow_nil?: resettable.sign_in_after_reset? != true
       )
     ]
 
@@ -642,7 +698,12 @@ defmodule AshAuthentication.Strategy.Password.Transformer do
   defp validate_reset_action(dsl_state, resettable, strategy) do
     with {:ok, action} <-
            validate_action_exists(dsl_state, resettable.password_reset_action_name),
-         :ok <- validate_action_has_validation(action, Password.ResetTokenValidation),
+         :ok <-
+           validate_action_has_validation(
+             action,
+             Password.ResetTokenValidation,
+             resettable.mode == :token
+           ),
          :ok <- validate_action_has_change(action, Password.HashPasswordChange),
          :ok <- validate_password_argument(action, strategy.password_field, true),
          :ok <-
@@ -657,7 +718,7 @@ defmodule AshAuthentication.Strategy.Password.Transformer do
              Password.PasswordConfirmationValidation,
              strategy.confirmation_required?
            ) do
-      validate_action_has_change(action, GenerateTokenChange)
+      validate_action_has_change(action, GenerateTokenChange, resettable.sign_in_after_reset?)
     end
   end
 end

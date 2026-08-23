@@ -72,10 +72,15 @@ defmodule AshAuthentication.Strategy.Otp.ChallengeStore do
   strategy which defers registration attributes, offers a resend, or limits
   issuance needs a challenge to hang those off, and one which does none of them
   does not.
+
+  `challenges_required?` forces it on for a channel whose whole mechanism is the
+  challenge — a `mode :code` password reset, where the caller is given a
+  challenge id in exchange for asking.
   """
   @spec active?(Otp.t()) :: boolean
   def active?(strategy) do
-    strategy.defer_registration_attributes? or
+    strategy.challenges_required? or
+      strategy.defer_registration_attributes? or
       strategy.resend_enabled? or
       strategy.issuance_limits != []
   end

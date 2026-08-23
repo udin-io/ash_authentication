@@ -56,6 +56,25 @@ defmodule Example.UserWithTokenRequired do
         end
       end
 
+      # A reset typed into a box rather than clicked in a link.
+      password :code_reset do
+        identity_field :email
+        registration_enabled? false
+        sign_in_enabled? false
+
+        resettable do
+          mode(:code)
+          code_length 6
+          code_lifetime({10, :minutes})
+          sign_in_after_reset?(false)
+
+          sender fn user_or_email, code, _opts ->
+            email = if is_binary(user_or_email), do: user_or_email, else: user_or_email.email
+            Logger.debug("Password reset code for #{email}, code #{inspect(code)}")
+          end
+        end
+      end
+
       password do
         identity_field :email
 

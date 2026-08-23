@@ -11,7 +11,20 @@ defmodule AshAuthentication.Strategy.Password.Actions do
   """
 
   alias Ash.{Changeset, Error.Invalid.NoSuchAction, Query, Resource}
-  alias AshAuthentication.{Errors, Info, Jwt, Strategy.Password, TokenResource}
+
+  alias AshAuthentication.{
+    Errors,
+    Info,
+    Jwt,
+    Strategy,
+    Strategy.Otp.ChallengeStore,
+    Strategy.Otp.SignInHelpers,
+    Strategy.Password,
+    Strategy.Password.Resettable,
+    TokenResource
+  }
+
+  require Ash.Query
 
   @doc """
   Attempt to sign in a user.
@@ -259,6 +272,8 @@ defmodule AshAuthentication.Strategy.Password.Actions do
         |> Ash.run_action()
         |> case do
           :ok -> :ok
+          # `mode :code` answers with the challenge the code belongs to.
+          {:ok, %AshAuthentication.Strategy.Otp.Challenge{} = challenge} -> {:ok, challenge}
           {:ok, _} -> :ok
           {:error, reason} -> {:error, reason}
         end
@@ -274,6 +289,13 @@ defmodule AshAuthentication.Strategy.Password.Actions do
   Attempt to change a user's password using a reset token.
   """
   @spec reset(Password.t(), map, keyword) :: {:ok, Resource.Record.t()} | {:error, any}
+  def reset(
+        %Password{resettable: %Password.Resettable{mode: :code}} = strategy,
+        params,
+        options
+      ),
+      do: reset_with_code(strategy, params, options)
+
   def reset(
         %Password{resettable: %Password.Resettable{} = resettable} = strategy,
         params,
@@ -332,6 +354,142 @@ defmodule AshAuthentication.Strategy.Password.Actions do
       end
     end
   end
+
+  # `mode :code`. The user is found from the challenge the code was issued for,
+  # never from this request: a caller able to name the identity alongside a code
+  # it holds could reset somebody else's password.
+  defp reset_with_code(
+         %Password{resettable: resettable} = strategy,
+         params,
+         options
+       ) do
+    channel = Resettable.code_channel(strategy)
+    challenge_id = param(params, "challenge_id")
+    code = param(params, "code")
+    context_opts = Keyword.take(options, [:actor, :authorize?, :tenant, :tracer, :context])
+
+    with {:ok, challenge} <- fetch_challenge(strategy, channel, challenge_id, context_opts),
+         true <- ChallengeStore.code_matches?(channel, challenge, code, context_opts),
+         {:ok, user} when not is_nil(user) <-
+           find_by_identity(strategy, Map.get(challenge, "identity"), context_opts) do
+      options = Keyword.put_new_lazy(options, :domain, fn -> Info.domain!(strategy.resource) end)
+
+      user
+      |> Changeset.new()
+      |> Changeset.set_context(%{private: %{ash_authentication?: true}})
+      |> Changeset.for_update(resettable.password_reset_action_name, params, options)
+      |> Changeset.before_action(&revoke_sessions(&1, strategy, context_opts))
+      |> Changeset.after_action(
+        &spend_code(&1, &2, channel, challenge_id, challenge, context_opts)
+      )
+      |> Ash.update()
+      |> case do
+        {:ok, record} -> {:ok, record}
+        {:error, %Changeset{} = changeset} -> {:error, changeset}
+        {:error, reason} -> {:error, reason}
+      end
+    else
+      {:error, %Changeset{} = changeset} -> {:error, changeset}
+      _ -> {:error, invalid_reset_code(strategy)}
+    end
+  end
+
+  defp fetch_challenge(strategy, channel, challenge_id, context_opts) do
+    case ChallengeStore.fetch(channel, challenge_id, context_opts) do
+      {:ok, challenge} -> {:ok, challenge}
+      :error -> {:error, invalid_reset_code(strategy)}
+    end
+  end
+
+  defp find_by_identity(strategy, identity, context_opts) do
+    strategy.resource
+    |> Query.new()
+    |> Query.set_context(%{private: %{ash_authentication?: true}})
+    |> Query.for_read(
+      :"get_by_#{strategy.identity_field}",
+      %{strategy.identity_field => identity},
+      Keyword.take(context_opts, [:actor, :authorize?, :tenant, :tracer])
+    )
+    |> Ash.read_one()
+  end
+
+  # A reset by code is what somebody does when they have lost access, so the
+  # sessions opened before it must not survive it. Delegated to the
+  # `log_out_everywhere` add-on when the resource has one, so that its `on_revoke`
+  # hook closes live connections too; otherwise the stored tokens are swept
+  # directly. Done before the password is written so that the session minted for
+  # this reset is not caught by its own sweep.
+  defp revoke_sessions(changeset, strategy, context_opts) do
+    user = changeset.data
+
+    case Info.strategy(strategy.resource, :log_out_everywhere) do
+      {:ok, log_out} ->
+        Strategy.action(log_out, :log_out_everywhere, %{user: user}, context_opts)
+        changeset
+
+      _ ->
+        sweep_stored_tokens(strategy, user, context_opts)
+        changeset
+    end
+  end
+
+  defp sweep_stored_tokens(strategy, user, context_opts) do
+    with {:ok, token_resource} <- Info.authentication_tokens_token_resource(strategy.resource),
+         {:ok, action} <-
+           TokenResource.Info.token_revocation_revoke_all_stored_for_subject_action_name(
+             token_resource
+           ) do
+      token_resource
+      |> Query.filter(purpose not in ["revocation"])
+      |> Ash.bulk_update(
+        action,
+        %{subject: AshAuthentication.user_to_subject(user)},
+        Keyword.merge(context_opts,
+          strategy: [:atomic, :atomic_batches, :stream],
+          context: %{private: %{ash_authentication?: true}},
+          authorize?: false,
+          return_errors?: true
+        )
+      )
+    end
+
+    :ok
+  end
+
+  defp spend_code(_changeset, record, channel, challenge_id, challenge, context_opts) do
+    token_resource = Info.authentication_tokens_token_resource!(channel.resource)
+    code_jti = Map.get(challenge, "code_jti")
+    subject = AshAuthentication.user_to_subject(record)
+
+    case SignInHelpers.verify_token(channel, token_resource, code_jti, subject, context_opts) do
+      {:ok, {:pending, _, _} = pending} ->
+        SignInHelpers.consume_pending(channel, token_resource, pending, context_opts)
+        ChallengeStore.retire(channel, challenge_id, challenge, context_opts)
+        {:ok, record}
+
+      {:ok, :consumed} ->
+        ChallengeStore.retire(channel, challenge_id, challenge, context_opts)
+        {:ok, record}
+
+      _ ->
+        {:error, Errors.InvalidToken.exception(type: :reset)}
+    end
+  end
+
+  defp invalid_reset_code(strategy) do
+    Errors.AuthenticationFailed.exception(
+      strategy: strategy,
+      caused_by:
+        Errors.InvalidToken.exception(
+          field: :code,
+          reason: "Invalid or expired reset code",
+          type: :otp
+        )
+    )
+  end
+
+  defp param(params, key),
+    do: Map.get(params, key) || Map.get(params, String.to_existing_atom(key))
 
   defp already_revoked?(token_resource, token, opts) do
     case Jwt.peek(token) do
