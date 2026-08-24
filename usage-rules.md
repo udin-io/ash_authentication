@@ -68,6 +68,26 @@ identities do
 end
 ```
 
+## OTP Strategy
+
+```elixir
+otp :sign_in_code do
+  identity_field :phone
+  sender MyApp.Sms
+  brute_force_strategy {:audit_log, :auth_audit_log}
+
+  consume_on :success   # spend the code when the step succeeds
+end
+```
+
+`single_use_token?` says *that* a code is retired once used; `consume_on` says
+*when*. `:verification` (the default, and the behaviour of every version before
+the option existed) spends it the moment it is checked, so an unrelated later
+failure — a password too similar to the old one, an unticked terms box — costs
+the user their code. `:success` spends it only once the step it belongs to has
+succeeded. Failed guesses count towards the brute-force ceiling under both, so
+this is not a weakening of the attempt limit.
+
 ## Magic Link Strategy
 
 ```elixir

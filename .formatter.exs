@@ -57,6 +57,7 @@ spark_locals_without_parens = [
   confirmation_required?: 1,
   confirmed_at_field: 1,
   connection_resource: 1,
+  consume_on: 1,
   cookie_name: 1,
   created_at_attribute_name: 1,
   credential_id_field: 1,
