@@ -144,6 +144,7 @@ spark_locals_without_parens = [
   okta: 0,
   okta: 1,
   okta: 2,
+  on_revoke: 1,
   on_untrusted_email_match: 1,
   openid_configuration: 1,
   openid_configuration_uri: 1,

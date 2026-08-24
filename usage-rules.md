@@ -242,10 +242,18 @@ authentication do
   add_ons do
     log_out_everywhere do
       apply_on_password_change? true
+
+      # Revoking a token does not close what is already open — a revoked user
+      # keeps their LiveView socket until they navigate. This is where you close it.
+      on_revoke {MyAppWeb.Endpoint, :disconnect_live_sockets}
     end
   end
 end
 ```
+
+`on_revoke` accepts `{module, function}` (called with the user),
+`{module, function, extra_args}`, or a one-argument function. A hook which returns
+`{:error, reason}` fails the action that triggered it.
 
 ## Working with Authentication
 
